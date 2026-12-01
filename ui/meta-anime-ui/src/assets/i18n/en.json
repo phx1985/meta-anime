@@ -485,12 +485,14 @@
       "alreadyInList": "In list",
       "select": "Select {{title}}",
       "cluster": {
-        "pick": "Select the top match for {{title}}"
+        "pick": "Select the top match for {{title}}",
+        "unpick": "Remove {{title}} from selection"
       },
       "state": {
         "empty": "No match",
         "error": "Failed",
-        "tooShort": "Too short"
+        "tooShort": "Too short",
+        "cancelled": "Cancelled"
       },
       "issues": {
         "empty": "{{count}} no match",
@@ -498,7 +500,8 @@
         "error": "{{count}} error(s)",
         "view": "View",
         "hide": "Hide",
-        "retryAll": "Retry all ({{count}})"
+        "retryAll": "Retry all ({{count}})",
+        "cancelled": "{{count}} cancelled"
       },
       "filter": {
         "label": "Filter by list status",
@@ -512,7 +515,8 @@
         "showingFiltered": "Showing {{visible}} of {{total}} results · {{hidden}} hidden",
         "added": "{{count}} added to your list.",
         "failed": "{{count}} failed.",
-        "retryFailed": "Retry failed ({{count}})"
+        "retryFailed": "Retry failed ({{count}})",
+        "dismiss": "Dismiss summary"
       },
       "dock": {
         "region": "Batch actions",
@@ -529,6 +533,15 @@
         "remove": "Remove {{title}}",
         "cancel": "Cancel",
         "confirm": "Confirm add ({{count}})"
+      },
+      "pausing": "Pausing…",
+      "paused": "Paused",
+      "loadMore": "Show more results ({{count}} remaining)",
+      "leaveConfirm": {
+        "title": "Leave multi-search?",
+        "body": "Current results and selection will be cleared.",
+        "stay": "Stay",
+        "leave": "Switch to single search"
       }
     },
     "mode": {

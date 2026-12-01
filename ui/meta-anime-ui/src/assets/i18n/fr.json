@@ -485,12 +485,14 @@
       "alreadyInList": "Dans ma liste",
       "select": "Sélectionner {{title}}",
       "cluster": {
-        "pick": "Sélectionner le meilleur résultat de {{title}}"
+        "pick": "Sélectionner le meilleur résultat de {{title}}",
+        "unpick": "Retirer {{title}} de la sélection"
       },
       "state": {
         "empty": "Aucun résultat",
         "error": "Échec",
-        "tooShort": "Trop court"
+        "tooShort": "Trop court",
+        "cancelled": "Annulé"
       },
       "issues": {
         "empty": "{{count}} sans résultat",
@@ -498,7 +500,8 @@
         "error": "{{count}} erreur(s)",
         "view": "Voir",
         "hide": "Masquer",
-        "retryAll": "Tout réessayer ({{count}})"
+        "retryAll": "Tout réessayer ({{count}})",
+        "cancelled": "{{count}} annulé(s)"
       },
       "filter": {
         "label": "Filtrer par statut de liste",
@@ -512,7 +515,8 @@
         "showingFiltered": "{{visible}} sur {{total}} résultats · {{hidden}} masqués",
         "added": "{{count}} ajouté(s) à votre liste.",
         "failed": "{{count}} en échec.",
-        "retryFailed": "Réessayer les échecs ({{count}})"
+        "retryFailed": "Réessayer les échecs ({{count}})",
+        "dismiss": "Fermer le résumé"
       },
       "dock": {
         "region": "Actions groupées",
@@ -529,6 +533,15 @@
         "remove": "Retirer {{title}}",
         "cancel": "Annuler",
         "confirm": "Confirmer l'ajout ({{count}})"
+      },
+      "pausing": "Mise en pause…",
+      "paused": "En pause",
+      "loadMore": "Afficher plus de résultats ({{count}} restants)",
+      "leaveConfirm": {
+        "title": "Quitter la recherche multiple ?",
+        "body": "Les résultats et la sélection en cours seront perdus.",
+        "stay": "Rester",
+        "leave": "Passer en recherche simple"
       }
     },
     "mode": {

@@ -1426,6 +1426,48 @@ a:focus-visible,
   }
 }
 
+/* Leave-multi confirmation: inline banner, no modal. */
+.mode-leave {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  margin-top: 0.75rem;
+  padding: 0.7rem 0.9rem;
+  border: 1px solid color-mix(in srgb, #fbbf24 45%, var(--card-border));
+  border-radius: 12px;
+  background: color-mix(in srgb, #fbbf24 10%, transparent);
+
+  &__body { display: flex; flex-direction: column; gap: 0.15rem; min-width: 0; flex: 1 1 auto; }
+  &__title { font-size: 0.84rem; font-weight: 700; color: var(--text-primary); }
+  &__text { font-size: 0.76rem; color: var(--text-muted); }
+  &__actions { display: flex; gap: 0.45rem; margin-left: auto; }
+
+  &__stay,
+  &__confirm {
+    min-height: 36px;
+    padding: 0 0.85rem;
+    border-radius: 9px;
+    font-size: 0.78rem;
+    font-weight: 650;
+    cursor: pointer;
+  }
+
+  &__stay {
+    border: 1px solid var(--card-border);
+    background: transparent;
+    color: var(--text-muted);
+
+    &:hover { color: var(--text-primary); }
+  }
+
+  &__confirm {
+    border: 0;
+    background: var(--accent-primary);
+    color: #fff;
+  }
+}
+
 /* ── Mode switch (Single Search | Multi-Search) ──────────────────────────── */
 .mode-switch {
   display: inline-flex;

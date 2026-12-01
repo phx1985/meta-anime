@@ -13,7 +13,7 @@
           class="mode-switch__btn"
           [class.is-active]="!multiSearch()"
           [attr.aria-selected]="!multiSearch()"
-          (click)="multiSearch.set(false)"
+          (click)="requestModeSwitch(false)"
         >
           {{ 'malSearch.mode.single' | translate }}
         </button>
@@ -23,15 +23,32 @@
           class="mode-switch__btn"
           [class.is-active]="multiSearch()"
           [attr.aria-selected]="multiSearch()"
-          (click)="multiSearch.set(true)"
+          (click)="requestModeSwitch(true)"
         >
           {{ 'malSearch.mode.multi' | translate }}
         </button>
       </div>
     </div>
 
+    @if (leaveConfirmOpen()) {
+      <div class="mode-leave" role="alertdialog" [attr.aria-label]="'malSearch.multi.leaveConfirm.title' | translate">
+        <div class="mode-leave__body">
+          <strong class="mode-leave__title">{{ 'malSearch.multi.leaveConfirm.title' | translate }}</strong>
+          <span class="mode-leave__text">{{ 'malSearch.multi.leaveConfirm.body' | translate }}</span>
+        </div>
+        <div class="mode-leave__actions">
+          <button type="button" class="mode-leave__stay" (click)="cancelLeaveMulti()">
+            {{ 'malSearch.multi.leaveConfirm.stay' | translate }}
+          </button>
+          <button type="button" class="mode-leave__confirm" (click)="confirmLeaveMulti()">
+            {{ 'malSearch.multi.leaveConfirm.leave' | translate }}
+          </button>
+        </div>
+      </div>
+    }
+
     @if (multiSearch()) {
-      <app-mal-multi-search (closed)="multiSearch.set(false)" />
+      <app-mal-multi-search (closed)="requestModeSwitch(false)" />
     } @else {
 
     <!-- ── Search card (primary action of the view) ──────────────────────── -->

@@ -27,8 +27,12 @@ import { MultiSearchQueue, QueueUpdate } from '../multi-search-queue';
 
 type ListFilter = 'all' | 'missing' | 'owned';
 
-/** Server caps one bulk call at 25 ids; 15 keeps live feedback smooth without extra latency. */
-const ADD_CHUNK = 15;
+/** Server caps one bulk call at 25 ids; 5 keeps the dock progress ticking every ~1.75 s. */
+const ADD_CHUNK = 5;
+
+/** Clusters rendered before the "show more" sentinel takes over (200-query pastes). */
+const INITIAL_CLUSTER_WINDOW = 40;
+const CLUSTER_PAGE = 30;
 const STORAGE_KEY = 'malSearch.multi.v1';
 
 interface PersistedState {
@@ -69,10 +73,15 @@ export class MalMultiSearchComponent implements OnDestroy {
   readonly queries = computed(() => this.parsed().queries);
 
   readonly collapsed = signal(false);
+  /** False until the first run — keeps the workspace bar from reading "0 résultats" after a restore. */
+  readonly hasSearched = signal(false);
   readonly running = signal(false);
   readonly paused = signal(false);
+  /** Requests still awaiting a response; drives "Mise en pause…". */
+  readonly inFlight = signal(0);
   readonly issuesOpen = signal(false);
   readonly reviewOpen = signal(false);
+  readonly visibleLimit = signal(INITIAL_CLUSTER_WINDOW);
 
   readonly listFilter = signal<ListFilter>('all');
   readonly selected = signal<Map<string, SeasonalAnimeItem>>(new Map());
@@ -85,6 +94,8 @@ export class MalMultiSearchComponent implements OnDestroy {
   readonly addTotal = signal(0);
   readonly added = signal<string[]>([]);
   readonly failed = signal<string[]>([]);
+  /** Full items for failed ids, so a retry survives a filter change or a re-render. */
+  readonly failedItems = signal<Map<string, SeasonalAnimeItem>>(new Map());
 
   readonly panelItem = signal<SeasonalAnimeItem | null>(null);
 
@@ -94,6 +105,11 @@ export class MalMultiSearchComponent implements OnDestroy {
     search: (query, signal) => this.searchWithAbort(query, signal),
     onUpdate: (update) => this.applyUpdate(update),
     onIdle: () => this.finishRun(),
+    onStateChange: (state) => {
+      this.running.set(state.running);
+      this.paused.set(state.paused);
+      this.inFlight.set(state.inFlight);
+    },
   });
 
   constructor() {
@@ -121,13 +137,17 @@ export class MalMultiSearchComponent implements OnDestroy {
   /** Queries actually sent to the API — too-short lines never count as progress. */
   readonly searchableQueries = computed(() => this.queries().filter((q) => !q.tooShort));
 
-  readonly searchedQueries = computed(
+  /** Queries that reached a terminal state (cancelled counts: the progress bar must stop). */
+  readonly settledQueries = computed(
     () =>
       this.searchableQueries().filter((q) => {
         const status = this.stateOf(q).status;
-        return status === 'success' || status === 'empty' || status === 'error';
+        return status === 'success' || status === 'empty' || status === 'error' || status === 'cancelled';
       }).length,
   );
+
+  /** Backwards-compatible alias used by the template. */
+  readonly searchedQueries = this.settledQueries;
 
   readonly progressPercent = computed(() => {
     const total = this.searchableQueries().length;
@@ -170,15 +190,27 @@ export class MalMultiSearchComponent implements OnDestroy {
       .filter((group) => group.visible.length > 0);
   });
 
+  /** Clusters actually rendered — the rest wait behind the "show more" sentinel. */
+  readonly renderedGroups = computed(() => this.visibleGroups().slice(0, this.visibleLimit()));
+
+  readonly hasMoreGroups = computed(() => this.visibleGroups().length > this.visibleLimit());
+
+  readonly remainingGroups = computed(() => Math.max(0, this.visibleGroups().length - this.visibleLimit()));
+
+  loadMoreGroups(): void {
+    this.visibleLimit.update((limit) => limit + CLUSTER_PAGE);
+  }
+
   readonly visibleCount = computed(() => this.visibleGroups().reduce((n, g) => n + g.visible.length, 0));
   readonly hiddenByFilter = computed(() => this.counts().all - this.visibleCount());
 
   /** Per-kind tally for the issues bar — empty/error/too-short never become empty frames. */
   readonly issues = computed(() => {
-    const buckets: Record<'empty' | 'tooShort' | 'error', ParsedQuery[]> = {
+    const buckets: Record<'empty' | 'tooShort' | 'error' | 'cancelled', ParsedQuery[]> = {
       empty: [],
       tooShort: [],
       error: [],
+      cancelled: [],
     };
 
     for (const query of this.queries()) {
@@ -186,12 +218,16 @@ export class MalMultiSearchComponent implements OnDestroy {
       if (status === 'too_short') buckets.tooShort.push(query);
       else if (status === 'empty') buckets.empty.push(query);
       else if (status === 'error') buckets.error.push(query);
+      else if (status === 'cancelled') buckets.cancelled.push(query);
     }
+
+    const retryableQueries = [...buckets.error, ...buckets.empty, ...buckets.cancelled];
 
     return {
       ...buckets,
-      total: buckets.empty.length + buckets.tooShort.length + buckets.error.length,
-      retryable: buckets.empty.length + buckets.error.length,
+      total: retryableQueries.length + buckets.tooShort.length,
+      retryable: retryableQueries.length,
+      retryableQueries,
     };
   });
 
@@ -207,11 +243,12 @@ export class MalMultiSearchComponent implements OnDestroy {
     this.queue.cancel();
     this.lineStates.set(new Map());
     this.selected.set(new Map());
-    this.added.set([]);
-    this.failed.set([]);
+    this.clearSummary();
     this.reviewOpen.set(false);
     this.issuesOpen.set(false);
+    this.visibleLimit.set(INITIAL_CLUSTER_WINDOW);
 
+    this.hasSearched.set(true);
     this.running.set(true);
     this.paused.set(false);
     this.collapsed.set(true);
@@ -230,9 +267,16 @@ export class MalMultiSearchComponent implements OnDestroy {
 
     if (this.paused()) this.queue.resume();
     else this.queue.pause();
-
-    this.paused.update((value) => !value);
   }
+
+  /** "Mise en pause…" while requests are still settling, "En pause" once nothing is in flight. */
+  readonly pauseLabelKey = computed(() =>
+    this.paused()
+      ? this.inFlight() > 0
+        ? 'malSearch.multi.pausing'
+        : 'malSearch.multi.paused'
+      : 'malSearch.multi.pause',
+  );
 
   toggleEdit(): void {
     this.collapsed.update((value) => !value);
@@ -256,8 +300,7 @@ export class MalMultiSearchComponent implements OnDestroy {
       return next;
     });
 
-    this.running.set(true);
-    this.paused.set(false);
+    this.clearSummary();
     this.reviewOpen.set(false);
     void this.queue.run(this.queries(), ids);
   }
@@ -331,13 +374,10 @@ export class MalMultiSearchComponent implements OnDestroy {
     this.selected.set(next);
   }
 
-  /** Cluster-header shortcut: tick that cluster's #1 unowned match. */
-  selectOne(item: SeasonalAnimeItem | undefined): void {
-    if (!item || item.inMal) return;
-
-    const next = new Map(this.selected());
-    next.set(item.malId, item);
-    this.selected.set(next);
+  /** Cluster-header shortcut: tick or untick that cluster's #1 unowned match. */
+  toggleTopUnowned(group: { visible: SeasonalAnimeItem[] }): void {
+    const best = this.topUnowned(group);
+    if (best) this.toggle(best);
   }
 
   clearSelection(): void {
@@ -387,13 +427,16 @@ export class MalMultiSearchComponent implements OnDestroy {
     this.adding.set(true);
     this.added.set([]);
     this.failed.set([]);
+    this.failedItems.set(new Map());
 
-    const ids = [...this.selected().keys()];
+    // Snapshot: the user may keep ticking while the batch runs.
+    const itemsToAdd = new Map(this.selected());
+    const ids = [...itemsToAdd.keys()];
     this.addTotal.set(ids.length);
     this.addDone.set(0);
 
     const succeeded = new Set<string>();
-    const failed: string[] = [];
+    const failed = new Set<string>();
 
     for (let index = 0; index < ids.length; index += ADD_CHUNK) {
       const chunk = ids.slice(index, index + ADD_CHUNK);
@@ -401,9 +444,9 @@ export class MalMultiSearchComponent implements OnDestroy {
       try {
         const result = await firstValueFrom(this.animeService.bulkAddMalList(chunk, this.addStatus()));
         for (const id of result.succeeded) succeeded.add(id);
-        failed.push(...result.failed);
+        for (const id of result.failed) failed.add(id);
       } catch {
-        failed.push(...chunk);
+        for (const id of chunk) failed.add(id);
       }
 
       // Live sync: each chunk flips its cards before the next request starts.
@@ -411,28 +454,52 @@ export class MalMultiSearchComponent implements OnDestroy {
       this.addDone.set(Math.min(index + chunk.length, ids.length));
     }
 
+    // Keep the full item objects for failures so a retry never depends on the current filter.
+    const nextFailedItems = new Map<string, SeasonalAnimeItem>();
+    for (const id of failed) {
+      if (succeeded.has(id)) continue;
+      const item = itemsToAdd.get(id);
+      if (item) nextFailedItems.set(id, item);
+    }
+
+    this.failedItems.set(nextFailedItems);
     this.added.set([...succeeded]);
-    this.failed.set(failed.filter((id) => !succeeded.has(id)));
+    this.failed.set([...nextFailedItems.keys()]);
     this.adding.set(false);
     this.addTotal.set(0);
     this.addDone.set(0);
   }
 
   retryFailed(): void {
-    const ids = this.failed();
-    if (ids.length === 0) return;
+    const items = this.failedItems();
+    if (items.size === 0) return;
 
     const next = new Map<string, SeasonalAnimeItem>();
-    const catalogue = this.allResults();
-
-    for (const id of ids) {
-      const item = catalogue.find((candidate) => candidate.malId === id);
-      if (item) next.set(id, item);
+    for (const [id, item] of items) {
+      if (!item.inMal) next.set(id, item);
     }
 
+    this.clearSummary();
     this.selected.set(next);
-    this.failed.set([]);
     void this.confirmAdd();
+  }
+
+  /** Clears the completion banner (new run, retry, edit or explicit dismiss). */
+  clearSummary(): void {
+    this.added.set([]);
+    this.failed.set([]);
+    this.failedItems.set(new Map());
+  }
+
+  /** Host guard: true while leaving the mode would throw away work. */
+  hasUnsavedWork(): boolean {
+    return this.running() || this.counts().all > 0 || this.selectedCount() > 0;
+  }
+
+  /** Textarea edit: keep the input reactive and drop a stale completion banner. */
+  onInputChange(value: string): void {
+    this.rawInput.set(value);
+    if (this.added().length > 0 || this.failed().length > 0) this.clearSummary();
   }
 
   /** Flips succeeded cards to in-list and drops them from the selection. Idempotent. */

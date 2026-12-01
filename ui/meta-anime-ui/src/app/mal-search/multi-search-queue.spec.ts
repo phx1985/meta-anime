@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ParsedQuery } from './multi-search-parse';
-import { MultiSearchQueue, QueueUpdate, parseRetryAfter, retryDelay } from './multi-search-queue';
+import { MultiSearchQueue, QueueState, QueueUpdate, parseRetryAfter, retryDelay } from './multi-search-queue';
 
 function q(id: string, query = id): ParsedQuery {
   return { id, query, tooShort: false };
@@ -257,4 +257,92 @@ describe('MultiSearchQueue', () => {
 
     expect(seen).toEqual(['a:loading', 'a:empty']);
   });
+  it('cancel moves every unfinished line to cancelled and leaves none loading', async () => {
+    const updates: QueueUpdate[] = [];
+    const releases = new Map<string, () => void>();
+
+    const queue = new MultiSearchQueue({
+      search: (query, signal) =>
+        new Promise((resolve, reject) => {
+          signal.addEventListener('abort', () => reject(new Error('aborted')));
+          releases.set(query, () => resolve([]));
+        }),
+      onUpdate: (update) => updates.push(update),
+      concurrency: 2,
+      spacingMs: 0,
+      sleep: async () => undefined,
+    });
+
+    const run = queue.run([q('a'), q('b'), q('c')]);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    queue.cancel();
+    await run;
+
+    const lastStatus = new Map<string, string | undefined>();
+    for (const update of updates) lastStatus.set(update.id, update.status);
+
+    expect(lastStatus.get('a')).toBe('cancelled');
+    expect(lastStatus.get('b')).toBe('cancelled');
+    expect(lastStatus.get('c')).toBe('cancelled');
+    expect([...lastStatus.values()]).not.toContain('loading');
+    expect(queue.inFlight).toBe(0);
+  });
+
+  it('cancel interrupts an in-flight Retry-After back-off instead of waiting it out', async () => {
+    const queue = new MultiSearchQueue({
+      search: async () => {
+        throw { status: 429, headers: { get: () => '30' } };
+      },
+      onUpdate: () => undefined,
+      spacingMs: 0,
+    });
+
+    const startedAt = Date.now();
+    const run = queue.run([q('a')]);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    queue.cancel();
+    await run;
+
+    expect(Date.now() - startedAt).toBeLessThan(500);
+  });
+
+  it('reports inFlight while paused so the UI can show "pausing"', async () => {
+    const states: QueueState[] = [];
+    const resolvers: Array<() => void> = [];
+
+    const queue = new MultiSearchQueue({
+      search: () =>
+        new Promise((resolve) => {
+          resolvers.push(() => resolve([]));
+        }),
+      onUpdate: () => undefined,
+      onStateChange: (state) => states.push({ ...state }),
+      concurrency: 1,
+      spacingMs: 0,
+      sleep: async () => undefined,
+    });
+
+    const run = queue.run([q('a'), q('b')]);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    queue.pause();
+    expect(queue.isPaused).toBe(true);
+    expect(states.at(-1)).toMatchObject({ running: true, paused: true, inFlight: 1 });
+
+    // First request settles while paused: still paused, nothing in flight.
+    resolvers.shift()?.();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(states.at(-1)).toMatchObject({ running: true, paused: true, inFlight: 0 });
+
+    queue.resume();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    // The parked worker picks the next query only after resume.
+    resolvers.shift()?.();
+    await run;
+
+    expect(states.at(-1)).toMatchObject({ running: false, paused: false, inFlight: 0 });
+    });
 });

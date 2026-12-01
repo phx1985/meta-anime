@@ -85,6 +85,36 @@ export class MalSearchComponent {
 
   /** MAL multi-search / multi-add mode (one query per line). */
   readonly multiSearch = signal(false);
+
+  /** Live handle on the multi panel, so leaving the mode can warn about discarded work. */
+  private readonly multiView = viewChild(MalMultiSearchComponent);
+
+  readonly leaveConfirmOpen = signal(false);
+
+  /**
+   * Single <-> multi switch. Leaving with a run in progress, results on screen or a selection
+   * asks for confirmation first — the panel is unmounted, so that work is gone.
+   */
+  requestModeSwitch(toMulti: boolean): void {
+    if (toMulti === this.multiSearch()) return;
+
+    if (!toMulti && this.multiView()?.hasUnsavedWork()) {
+      this.leaveConfirmOpen.set(true);
+      return;
+    }
+
+    this.leaveConfirmOpen.set(false);
+    this.multiSearch.set(toMulti);
+  }
+
+  confirmLeaveMulti(): void {
+    this.leaveConfirmOpen.set(false);
+    this.multiSearch.set(false);
+  }
+
+  cancelLeaveMulti(): void {
+    this.leaveConfirmOpen.set(false);
+  }
   lastSearchedQuery = signal('');
   private search$ = new Subject<string>();
   /** Live DOM handle on the top search box (state-panel "Search" CTAs focus it). */

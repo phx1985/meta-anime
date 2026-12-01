@@ -1,5 +1,5 @@
 <section class="multi-search" aria-labelledby="multi-search-title">
-  @if (collapsed()) {
+  @if (collapsed() && hasSearched()) {
     <!-- Workspace bar: the canvas owns the vertical space, the list stays one click away. -->
     <div class="multi-workspace">
       <span class="multi-workspace__text">
@@ -24,7 +24,7 @@
         class="multi-input"
         rows="6"
         [ngModel]="rawInput()"
-        (ngModelChange)="rawInput.set($event)"
+        (ngModelChange)="onInputChange($event)"
         [placeholder]="'malSearch.multi.placeholder' | translate"
         [attr.aria-label]="'malSearch.multi.placeholder' | translate"
         spellcheck="false"
@@ -60,6 +60,9 @@
       <span class="multi-progress__label">
         {{ 'malSearch.multi.progress' | translate: { done: searchedQueries(), total: searchableQueries().length } }}
       </span>
+      @if (paused()) {
+        <span class="multi-progress__state">{{ pauseLabelKey() | translate }}</span>
+      }
       <button type="button" class="btn-mini" (click)="togglePause()">
         {{ (paused() ? 'malSearch.multi.resume' : 'malSearch.multi.pause') | translate }}
       </button>
@@ -115,6 +118,11 @@
               {{ 'malSearch.multi.issues.error' | translate: { count: issues().error.length } }}
             </span>
           }
+          @if (issues().cancelled.length > 0) {
+            <span class="mc-issues__count" data-kind="cancelled">
+              {{ 'malSearch.multi.issues.cancelled' | translate: { count: issues().cancelled.length } }}
+            </span>
+          }
 
           <span class="mc-issues__action">
             {{ (issuesOpen() ? 'malSearch.multi.issues.hide' : 'malSearch.multi.issues.view') | translate }}
@@ -128,6 +136,15 @@
                 <li class="mc-issues__item" data-kind="error">
                   <span class="mc-issues__query" [title]="issue.query">{{ issue.query }}</span>
                   <span class="mc-issues__state">{{ 'malSearch.multi.state.error' | translate }}</span>
+                  <button type="button" class="btn-mini" (click)="retry(issue.id)">
+                    {{ 'malSearch.multi.retry' | translate }}
+                  </button>
+                </li>
+              }
+              @for (issue of issues().cancelled; track issue.id) {
+                <li class="mc-issues__item" data-kind="cancelled">
+                  <span class="mc-issues__query" [title]="issue.query">{{ issue.query }}</span>
+                  <span class="mc-issues__state">{{ 'malSearch.multi.state.cancelled' | translate }}</span>
                   <button type="button" class="btn-mini" (click)="retry(issue.id)">
                     {{ 'malSearch.multi.retry' | translate }}
                   </button>
@@ -163,7 +180,7 @@
     @if (visibleGroups().length > 0) {
       <!-- Flowing canvas: each query is a fit-content cluster, so 1-result queries pack densely. -->
       <div class="mc-canvas">
-        @for (group of visibleGroups(); track group.id) {
+        @for (group of renderedGroups(); track group.id) {
           <section class="mc-cluster" [attr.data-status]="group.status">
             <header class="mc-cluster__head">
               <span class="mc-cluster__query" [title]="group.query.query">{{ group.query.query }}</span>
@@ -181,11 +198,14 @@
                   type="button"
                   class="mc-cluster__pick"
                   [class.is-on]="isSelected(best)"
-                  [attr.title]="'malSearch.multi.cluster.pick' | translate: { title: best.title }"
-                  [attr.aria-label]="'malSearch.multi.cluster.pick' | translate: { title: best.title }"
-                  (click)="selectOne(best)"
+                  [attr.aria-pressed]="isSelected(best)"
+                  [attr.title]="(isSelected(best) ? 'malSearch.multi.cluster.unpick' : 'malSearch.multi.cluster.pick')
+                    | translate: { title: best.title }"
+                  [attr.aria-label]="(isSelected(best) ? 'malSearch.multi.cluster.unpick' : 'malSearch.multi.cluster.pick')
+                    | translate: { title: best.title }"
+                  (click)="toggleTopUnowned(group)"
                 >
-                  <span aria-hidden="true">+</span>
+                  <span aria-hidden="true">{{ isSelected(best) ? '✓' : '+' }}</span>
                 </button>
               }
             </header>
@@ -223,11 +243,20 @@
                 }
               </div>
             } @placeholder {
-              <div class="mc-cluster__placeholder" aria-hidden="true"></div>
+              <div
+                class="mc-cluster__placeholder"
+                [style.--card-count]="group.visible.length"
+                aria-hidden="true"
+              ></div>
             }
           </section>
         }
       </div>
+      @if (hasMoreGroups()) {
+        <button type="button" class="mc-loadmore" (click)="loadMoreGroups()">
+          {{ 'malSearch.multi.loadMore' | translate: { count: remainingGroups() } }}
+        </button>
+      }
     } @else if (!running()) {
       <p class="multi-empty">{{ 'malSearch.multi.filter.empty' | translate }}</p>
     }
@@ -248,6 +277,12 @@
           {{ 'malSearch.multi.summary.retryFailed' | translate: { count: failed().length } }}
         </button>
       }
+      <button
+        type="button"
+        class="multi-summary__dismiss"
+        (click)="clearSummary()"
+        [attr.aria-label]="'malSearch.multi.summary.dismiss' | translate"
+      >×</button>
     </div>
   }
 
@@ -255,7 +290,14 @@
     <div class="multi-dock" role="region" [attr.aria-label]="'malSearch.multi.dock.region' | translate">
       <!-- Review popover: anchored above the dock, no modal. -->
       @if (reviewOpen()) {
-        <div class="mc-review" role="dialog" [attr.aria-label]="'malSearch.multi.review.title' | translate">
+        <div class="mc-review-backdrop" (click)="cancelReview()" aria-hidden="true"></div>
+        <div
+          class="mc-review"
+          role="dialog"
+          tabindex="-1"
+          [attr.aria-label]="'malSearch.multi.review.title' | translate"
+          (keydown.escape)="cancelReview()"
+        >
           <div class="mc-review__head">
             <span class="mc-review__title">
               {{ 'malSearch.multi.review.title' | translate: { count: selectedCount() } }}

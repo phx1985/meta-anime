@@ -7,7 +7,15 @@ import { SeasonalAnimeItem } from '../models/anime.models';
  *   line is flagged during parsing and surfaced in the issues bar instead of burning a request.
  * - `paused` is set by the queue on the lines that were not started when Pause was pressed.
  */
-export type LineStatus = 'pending' | 'loading' | 'success' | 'empty' | 'error' | 'paused' | 'too_short';
+export type LineStatus =
+  | 'pending'
+  | 'loading'
+  | 'success'
+  | 'empty'
+  | 'error'
+  | 'paused'
+  | 'too_short'
+  | 'cancelled';
 
 /** One normalized query line. `id` is stable across re-parses of the same text. */
 export interface ParsedQuery {

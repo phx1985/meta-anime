@@ -7,21 +7,31 @@ export interface QueueUpdate {
   results?: SeasonalAnimeItem[];
 }
 
+/** Live queue counters, mirrored into the component so the UI never guesses. */
+export interface QueueState {
+  running: boolean;
+  paused: boolean;
+  /** Requests currently awaiting a response (0 while paused-but-settling). */
+  inFlight: number;
+}
+
 /** Everything the queue needs from the outside, so it stays framework-free and testable. */
 export interface MultiSearchQueueDeps {
   /** One search. Must reject with an error carrying `status` (and optional `headers.get`) on HTTP failure. */
   search(query: string, signal: AbortSignal): Promise<SeasonalAnimeItem[]>;
   /** Called for every status/result transition. */
   onUpdate(update: QueueUpdate): void;
-  /** Called once when the queue drains, is cancelled, or pauses with nothing in flight. */
+  /** Called once when the queue drains or is cancelled. */
   onIdle?(state: 'done' | 'cancelled'): void;
+  /** Called on every running/paused/in-flight change. */
+  onStateChange?(state: QueueState): void;
   concurrency?: number;
   spacingMs?: number;
   /** 429 retries per line. */
   maxAttempts?: number;
   baseBackoffMs?: number;
   maxBackoffMs?: number;
-  sleep?(ms: number): Promise<void>;
+  sleep?(ms: number, signal?: AbortSignal): Promise<void>;
   random?(): number;
 }
 
@@ -73,34 +83,61 @@ export function retryDelay(
   return Math.min(Math.round(exponential * jitter), max);
 }
 
+/** `setTimeout` that resolves early when the signal aborts (so cancel never waits out a back-off). */
+function abortableSleep(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) return Promise.resolve();
+
+  return new Promise<void>((resolve) => {
+    const finish = (): void => {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', finish);
+      resolve();
+    };
+
+    const timer = setTimeout(finish, ms);
+    signal?.addEventListener('abort', finish, { once: true });
+  });
+}
+
 /**
  * Rate-limit-safe execution of an arbitrary number of MAL searches.
  *
  * Pure TypeScript: the HTTP call, the clock and the RNG are injected, so pause/resume, cancel,
  * pacing and 429 back-off can be unit-tested without Angular or a network.
  *
- * Concurrency is {@link DEFAULTS.concurrency} with `spacingMs` between two starts — MAL/Jikan
- * tolerate ~3 req/s, and 2 workers × 400 ms stays comfortably under without feeling slow.
+ * Cancellation is exhaustive: every line that was queued or in flight is moved to `cancelled`
+ * before the abort, so the UI never keeps a spinner that will never resolve.
  */
 export class MultiSearchQueue {
   private state: 'idle' | 'running' | 'paused' | 'cancelled' = 'idle';
   private controller: AbortController | null = null;
   private paused = false;
 
-  private readonly sleep: (ms: number) => Promise<void>;
+  /** Ids currently awaiting a response. */
+  private readonly inFlightIds = new Set<string>();
+  /** Workers parked by pause/resume; resolved when the queue resumes or is cancelled. */
+  private readonly parkedWorkers: Array<() => void> = [];
+  /** Ids picked by the workers but not started yet (includes lines parked behind a pause). */
+  private readonly queuedIds = new Set<string>();
+
+  private readonly sleep: (ms: number, signal?: AbortSignal) => Promise<void>;
   private readonly random: () => number;
 
   constructor(private readonly deps: MultiSearchQueueDeps) {
-    this.sleep = deps.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+    this.sleep = deps.sleep ?? abortableSleep;
     this.random = deps.random ?? Math.random;
   }
 
   get isRunning(): boolean {
-    return this.state === 'running';
+    return this.state === 'running' || this.state === 'paused';
   }
 
   get isPaused(): boolean {
     return this.paused;
+  }
+
+  get inFlight(): number {
+    return this.inFlightIds.size;
   }
 
   /** Runs the given queries. Already-running work is cancelled first. */
@@ -110,6 +147,8 @@ export class MultiSearchQueue {
     this.state = 'running';
     this.paused = false;
     this.controller = new AbortController();
+    this.inFlightIds.clear();
+    this.queuedIds.clear();
 
     const signal = this.controller.signal;
     const work = only ? queries.filter((q) => only.includes(q.id)) : queries;
@@ -121,6 +160,9 @@ export class MultiSearchQueue {
       else searchable.push(query);
     }
 
+    for (const query of searchable) this.queuedIds.add(query.id);
+    this.emitState();
+
     let cursor = 0;
     const worker = async (): Promise<void> => {
       while (!signal.aborted) {
@@ -128,10 +170,18 @@ export class MultiSearchQueue {
         if (signal.aborted || cursor >= searchable.length) return;
 
         const query = searchable[cursor++];
+        this.queuedIds.delete(query.id);
+        this.inFlightIds.add(query.id);
+        this.emitState();
+
         this.deps.onUpdate({ id: query.id, status: 'loading' });
         await this.runOne(query, signal);
 
-        await this.sleep(this.deps.spacingMs ?? DEFAULTS.spacingMs);
+        this.inFlightIds.delete(query.id);
+        this.emitState();
+
+        if (signal.aborted) return;
+        await this.sleep(this.deps.spacingMs ?? DEFAULTS.spacingMs, signal);
       }
     };
 
@@ -145,6 +195,8 @@ export class MultiSearchQueue {
 
     this.state = 'idle';
     this.controller = null;
+    this.queuedIds.clear();
+    this.emitState();
     this.deps.onIdle?.('done');
   }
 
@@ -152,25 +204,69 @@ export class MultiSearchQueue {
     if (this.state !== 'running') return;
     this.paused = true;
     this.state = 'paused';
+    this.emitState();
   }
 
   resume(): void {
     if (this.state !== 'paused') return;
     this.paused = false;
     this.state = 'running';
+    this.releaseParkedWorkers();
+    this.emitState();
   }
 
+  /**
+   * Stops the run and gives **every** unfinished line a terminal status, so no spinner survives
+   * the cancellation. In-flight requests are aborted afterwards (their rejections are ignored).
+   */
   cancel(): void {
     if (!this.controller) return;
+
+    const unfinished = [...this.inFlightIds, ...this.queuedIds];
+    this.inFlightIds.clear();
+    this.queuedIds.clear();
+
+    for (const id of unfinished) {
+      this.deps.onUpdate({ id, status: 'cancelled', results: [] });
+    }
+
     this.controller.abort();
     this.controller = null;
     this.paused = false;
     this.state = 'cancelled';
+    this.releaseParkedWorkers();
+    this.emitState();
     this.deps.onIdle?.('cancelled');
   }
 
-  private async waitWhilePaused(signal: AbortSignal): Promise<void> {
-    while (this.paused && !signal.aborted) await this.sleep(150);
+  private emitState(): void {
+    this.deps.onStateChange?.({
+      running: this.state === 'running' || this.state === 'paused',
+      paused: this.paused,
+      inFlight: this.inFlightIds.size,
+    });
+  }
+
+  /**
+   * Parks a worker until `resume()`/`cancel()`. Event-driven on purpose: polling with a sleep
+   * spins the event loop whenever an instant (test) sleep is injected.
+   */
+  private waitWhilePaused(signal: AbortSignal): Promise<void> {
+    if (!this.paused || signal.aborted) return Promise.resolve();
+
+    return new Promise<void>((resolve) => {
+      const release = (): void => {
+        signal.removeEventListener('abort', release);
+        resolve();
+      };
+
+      this.parkedWorkers.push(release);
+      signal.addEventListener('abort', release, { once: true });
+    });
+  }
+
+  private releaseParkedWorkers(): void {
+    for (const release of this.parkedWorkers.splice(0)) release();
   }
 
   private async runOne(query: ParsedQuery, signal: AbortSignal): Promise<void> {
@@ -189,6 +285,7 @@ export class MultiSearchQueue {
         });
         return;
       } catch (error) {
+        // Cancelled runs already emitted `cancelled` for this id — never overwrite it.
         if (signal.aborted) return;
 
         const source = (error ?? {}) as RetryAfterSource;
@@ -205,7 +302,7 @@ export class MultiSearchQueue {
           random: this.random,
         });
 
-        await this.sleep(delay);
+        await this.sleep(delay, signal);
         if (signal.aborted) return;
       }
     }
