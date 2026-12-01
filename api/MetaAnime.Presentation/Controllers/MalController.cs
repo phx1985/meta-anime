@@ -26,6 +26,12 @@ public sealed class MalController(
     private static readonly string[] ValidListStatuses =
         ["watching", "completed", "on_hold", "dropped", "plan_to_watch"];
 
+    /// <summary>Upper bound of one multi-add batch (MAL/Jikan rate limits).</summary>
+    private const int MaxBulkAddItems = 25;
+
+    /// <summary>Delay between two MAL list writes (~3 req/s ceiling).</summary>
+    private const int BulkAddPacingMs = 350;
+
     /// <summary>Returns the franchise constellation (related anime) for the given MAL anime ID.</summary>
     [HttpGet("franchise/{malId}")]
     [Authorize]
@@ -83,6 +89,63 @@ public sealed class MalController(
         }
 
         return NoContent();
+    }
+
+    /// <summary>
+    /// Adds several anime to the authenticated user's MAL list in one paced batch (multi-search
+    /// "Add selected"). Partial success is the normal outcome: each id is reported back as
+    /// succeeded or failed, and a failure never rolls back the writes that already landed.
+    /// </summary>
+    [HttpPost("bulk-add")]
+    [Authorize]
+    public async Task<ActionResult<MalBulkAddResponse>> BulkAdd([FromBody] MalBulkAddRequest request)
+    {
+        var ids = (request.Items ?? [])
+            .Select(id => id?.Trim() ?? string.Empty)
+            .Where(id => id.Length > 0)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        if (ids.Count is 0 or > MaxBulkAddItems)
+            return BadRequest(PresentationConstants.Messages.MalBulkAddInvalid);
+
+        if (!ValidListStatuses.Contains(request.Status))
+            return BadRequest(PresentationConstants.Messages.MalStatusInvalid);
+
+        var succeeded = new List<string>(ids.Count);
+        var failed = new List<string>();
+
+        foreach (var id in ids)
+        {
+            try
+            {
+                var result = await animeMediatorService.UpdateMalListStatusAsync(id, request.Status, 0, 0);
+                if (result.IsFailure)
+                {
+                    logger.LogWarning("MAL bulk add failed for '{AnimeId}': {Error}", id, result.Error.Message);
+                    failed.Add(id);
+                }
+                else
+                {
+                    succeeded.Add(id);
+                }
+            }
+            catch (MalAuthenticationException ex)
+            {
+                logger.LogWarning("MAL authentication failure during bulk add at '{AnimeId}': {Message}", id, ex.Message);
+                failed.Add(id);
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "MAL bulk add threw for '{AnimeId}'", id);
+                failed.Add(id);
+            }
+
+            // MAL enforces ~3 requests/second; space the writes instead of firing them back to back.
+            await Task.Delay(BulkAddPacingMs);
+        }
+
+        return Ok(new MalBulkAddResponse(succeeded, failed));
     }
 
     /// <summary>Attempts to refresh the MAL access token using the stored refresh token.</summary>
@@ -186,3 +249,9 @@ public sealed class MalController(
 }
 
 public sealed record MalListStatusRequest(string Status, int NumWatchedEpisodes, int Score);
+
+/// <summary>Body of <c>POST /api/v1/mal/bulk-add</c> (multi-search add).</summary>
+public sealed record MalBulkAddRequest(IReadOnlyList<string> Items, string Status = "plan_to_watch");
+
+/// <summary>Per-id outcome of a bulk add.</summary>
+public sealed record MalBulkAddResponse(IReadOnlyList<string> Succeeded, IReadOnlyList<string> Failed);

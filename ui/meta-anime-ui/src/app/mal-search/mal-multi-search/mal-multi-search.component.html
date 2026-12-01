@@ -1,0 +1,344 @@
+<section class="multi-search" aria-labelledby="multi-search-title">
+  @if (collapsed()) {
+    <!-- Workspace bar: the canvas owns the vertical space, the list stays one click away. -->
+    <div class="multi-workspace">
+      <span class="multi-workspace__text">
+        {{ 'malSearch.multi.workspace' | translate: { queries: queries().length, results: counts().all } }}
+      </span>
+      <button type="button" class="btn-ghost" (click)="toggleEdit()">
+        {{ 'malSearch.multi.editList' | translate }}
+      </button>
+    </div>
+  } @else {
+    <header class="multi-head">
+      <div class="multi-head__top">
+        <h2 id="multi-search-title" class="multi-head__title">{{ 'malSearch.multi.title' | translate }}</h2>
+        <button type="button" class="btn-ghost" (click)="closed.emit()">
+          {{ 'malSearch.multi.exit' | translate }}
+        </button>
+      </div>
+
+      <p class="multi-head__hint">{{ 'malSearch.multi.hint' | translate }}</p>
+
+      <textarea
+        class="multi-input"
+        rows="6"
+        [ngModel]="rawInput()"
+        (ngModelChange)="rawInput.set($event)"
+        [placeholder]="'malSearch.multi.placeholder' | translate"
+        [attr.aria-label]="'malSearch.multi.placeholder' | translate"
+        spellcheck="false"
+      ></textarea>
+
+      <div class="multi-meta">
+        <span class="tag tag--titles">
+          {{ 'malSearch.multi.queryCount' | translate: { count: queries().length } }}
+        </span>
+
+        @if (parsed().duplicates > 0) {
+          <span class="tag tag--muted">
+            {{ 'malSearch.multi.duplicates' | translate: { count: parsed().duplicates } }}
+          </span>
+        }
+
+        @if (parsed().tooShort > 0) {
+          <span class="tag tag--warn">
+            {{ 'malSearch.multi.tooShortHint' | translate: { count: parsed().tooShort } }}
+          </span>
+        }
+
+        <button type="button" class="btn-run" [disabled]="!canSearch()" (click)="start()">
+          {{ 'malSearch.multi.search' | translate }}
+        </button>
+      </div>
+    </header>
+  }
+
+  @if (running()) {
+    <div class="multi-progress" role="status" aria-live="polite">
+      <div class="multi-progress__bar"><span [style.width.%]="progressPercent()"></span></div>
+      <span class="multi-progress__label">
+        {{ 'malSearch.multi.progress' | translate: { done: searchedQueries(), total: searchableQueries().length } }}
+      </span>
+      <button type="button" class="btn-mini" (click)="togglePause()">
+        {{ (paused() ? 'malSearch.multi.resume' : 'malSearch.multi.pause') | translate }}
+      </button>
+      <button type="button" class="btn-mini" (click)="cancel()">
+        {{ 'malSearch.multi.cancel' | translate }}
+      </button>
+    </div>
+  }
+
+  @if (queries().length > 0) {
+    <div class="multi-filters" role="group" [attr.aria-label]="'malSearch.multi.filter.label' | translate">
+      <button type="button" class="pill" [class.is-active]="listFilter() === 'all'" (click)="setFilter('all')">
+        {{ 'malSearch.multi.filter.all' | translate }} <span class="pill__count">{{ counts().all }}</span>
+      </button>
+      <button type="button" class="pill" [class.is-active]="listFilter() === 'missing'" (click)="setFilter('missing')">
+        {{ 'malSearch.multi.filter.missing' | translate }} <span class="pill__count">{{ counts().missing }}</span>
+      </button>
+      <button type="button" class="pill" [class.is-active]="listFilter() === 'owned'" (click)="setFilter('owned')">
+        {{ 'malSearch.multi.filter.owned' | translate }} <span class="pill__count">{{ counts().owned }}</span>
+      </button>
+
+      <span class="multi-filters__summary">
+        @if (listFilter() === 'all') {
+          {{ 'malSearch.multi.summary.showingAll' | translate: { total: counts().all } }}
+        } @else {
+          {{ 'malSearch.multi.summary.showingFiltered'
+              | translate: { visible: visibleCount(), total: counts().all, hidden: hiddenByFilter() } }}
+        }
+      </span>
+    </div>
+
+    <!-- Issues bar: empty / errored / too-short queries never render as empty frames. -->
+    @if (issues().total > 0) {
+      <div class="mc-issues" [attr.data-open]="issuesOpen()">
+        <button
+          type="button"
+          class="mc-issues__summary"
+          [attr.aria-expanded]="issuesOpen()"
+          (click)="issuesOpen.set(!issuesOpen())"
+        >
+          @if (issues().empty.length > 0) {
+            <span class="mc-issues__count" data-kind="empty">
+              {{ 'malSearch.multi.issues.empty' | translate: { count: issues().empty.length } }}
+            </span>
+          }
+          @if (issues().tooShort.length > 0) {
+            <span class="mc-issues__count" data-kind="too_short">
+              {{ 'malSearch.multi.issues.tooShort' | translate: { count: issues().tooShort.length } }}
+            </span>
+          }
+          @if (issues().error.length > 0) {
+            <span class="mc-issues__count" data-kind="error">
+              {{ 'malSearch.multi.issues.error' | translate: { count: issues().error.length } }}
+            </span>
+          }
+
+          <span class="mc-issues__action">
+            {{ (issuesOpen() ? 'malSearch.multi.issues.hide' : 'malSearch.multi.issues.view') | translate }}
+          </span>
+        </button>
+
+        @if (issuesOpen()) {
+          <div class="mc-issues__body">
+            <ul class="mc-issues__list">
+              @for (issue of issues().error; track issue.id) {
+                <li class="mc-issues__item" data-kind="error">
+                  <span class="mc-issues__query" [title]="issue.query">{{ issue.query }}</span>
+                  <span class="mc-issues__state">{{ 'malSearch.multi.state.error' | translate }}</span>
+                  <button type="button" class="btn-mini" (click)="retry(issue.id)">
+                    {{ 'malSearch.multi.retry' | translate }}
+                  </button>
+                </li>
+              }
+              @for (issue of issues().empty; track issue.id) {
+                <li class="mc-issues__item" data-kind="empty">
+                  <span class="mc-issues__query" [title]="issue.query">{{ issue.query }}</span>
+                  <span class="mc-issues__state">{{ 'malSearch.multi.state.empty' | translate }}</span>
+                  <button type="button" class="btn-mini" (click)="retry(issue.id)">
+                    {{ 'malSearch.multi.retry' | translate }}
+                  </button>
+                </li>
+              }
+              @for (issue of issues().tooShort; track issue.id) {
+                <li class="mc-issues__item" data-kind="too_short">
+                  <span class="mc-issues__query" [title]="issue.query">{{ issue.query }}</span>
+                  <span class="mc-issues__state">{{ 'malSearch.multi.state.tooShort' | translate }}</span>
+                </li>
+              }
+            </ul>
+
+            @if (issues().retryable > 0) {
+              <button type="button" class="btn-mini" (click)="retryAll()">
+                {{ 'malSearch.multi.issues.retryAll' | translate: { count: issues().retryable } }}
+              </button>
+            }
+          </div>
+        }
+      </div>
+    }
+
+    @if (visibleGroups().length > 0) {
+      <!-- Flowing canvas: each query is a fit-content cluster, so 1-result queries pack densely. -->
+      <div class="mc-canvas">
+        @for (group of visibleGroups(); track group.id) {
+          <section class="mc-cluster" [attr.data-status]="group.status">
+            <header class="mc-cluster__head">
+              <span class="mc-cluster__query" [title]="group.query.query">{{ group.query.query }}</span>
+
+              @if (group.visible.length > 1) {
+                <span class="mc-cluster__count">{{ group.visible.length }}</span>
+              }
+
+              @if (group.status === 'loading') {
+                <span class="mc-cluster__spinner" aria-hidden="true"></span>
+              }
+
+              @if (topUnowned(group); as best) {
+                <button
+                  type="button"
+                  class="mc-cluster__pick"
+                  [class.is-on]="isSelected(best)"
+                  [attr.title]="'malSearch.multi.cluster.pick' | translate: { title: best.title }"
+                  [attr.aria-label]="'malSearch.multi.cluster.pick' | translate: { title: best.title }"
+                  (click)="selectOne(best)"
+                >
+                  <span aria-hidden="true">+</span>
+                </button>
+              }
+            </header>
+
+            @defer (on viewport) {
+              <div class="mc-cluster__cards">
+                @for (item of group.visible; track item.malId) {
+                  <div
+                    class="mc-card"
+                    [class.mc-card--owned]="item.inMal"
+                    [class.mc-card--selected]="isSelected(item)"
+                  >
+                    <app-anime-card
+                      [anime]="detailsFor(item)"
+                      [seasonalItem]="item"
+                      (openDetailsByMalId)="openPanel(item)"
+                      (openDetails)="openPanel(item)"
+                    />
+
+                    @if (item.inMal) {
+                      <span class="mc-badge">
+                        <span aria-hidden="true">✓</span> {{ 'malSearch.multi.alreadyInList' | translate }}
+                      </span>
+                    } @else {
+                      <label class="mc-check" (click)="$event.stopPropagation()">
+                        <input
+                          type="checkbox"
+                          [checked]="isSelected(item)"
+                          (change)="toggle(item)"
+                          [attr.aria-label]="'malSearch.multi.select' | translate: { title: item.title }"
+                        />
+                      </label>
+                    }
+                  </div>
+                }
+              </div>
+            } @placeholder {
+              <div class="mc-cluster__placeholder" aria-hidden="true"></div>
+            }
+          </section>
+        }
+      </div>
+    } @else if (!running()) {
+      <p class="multi-empty">{{ 'malSearch.multi.filter.empty' | translate }}</p>
+    }
+  }
+
+  @if (added().length > 0 || failed().length > 0) {
+    <div class="multi-summary" role="status" aria-live="polite">
+      @if (added().length > 0) {
+        <span class="multi-summary__ok">
+          {{ 'malSearch.multi.summary.added' | translate: { count: added().length } }}
+        </span>
+      }
+      @if (failed().length > 0) {
+        <span class="multi-summary__warn">
+          {{ 'malSearch.multi.summary.failed' | translate: { count: failed().length } }}
+        </span>
+        <button type="button" class="btn-mini" (click)="retryFailed()">
+          {{ 'malSearch.multi.summary.retryFailed' | translate: { count: failed().length } }}
+        </button>
+      }
+    </div>
+  }
+
+  @if (counts().all > 0) {
+    <div class="multi-dock" role="region" [attr.aria-label]="'malSearch.multi.dock.region' | translate">
+      <!-- Review popover: anchored above the dock, no modal. -->
+      @if (reviewOpen()) {
+        <div class="mc-review" role="dialog" [attr.aria-label]="'malSearch.multi.review.title' | translate">
+          <div class="mc-review__head">
+            <span class="mc-review__title">
+              {{ 'malSearch.multi.review.title' | translate: { count: selectedCount() } }}
+            </span>
+            <button type="button" class="mc-review__close" (click)="cancelReview()" aria-hidden="true">×</button>
+          </div>
+
+          <ul class="mc-review__list">
+            @for (item of selectedItems(); track item.malId) {
+              <li class="mc-review__item">
+                @if (item.coverImageUrl) {
+                  <img class="mc-review__thumb" [src]="item.coverImageUrl" alt="" loading="lazy" decoding="async" />
+                } @else {
+                  <span class="mc-review__thumb mc-review__thumb--ph" aria-hidden="true"></span>
+                }
+                <span class="mc-review__name" [title]="item.title">{{ item.title }}</span>
+                <button
+                  type="button"
+                  class="mc-review__remove"
+                  (click)="removeFromSelection(item.malId)"
+                  [attr.aria-label]="'malSearch.multi.review.remove' | translate: { title: item.title }"
+                >×</button>
+              </li>
+            }
+          </ul>
+
+          <div class="mc-review__actions">
+            <button type="button" class="btn-ghost" (click)="cancelReview()">
+              {{ 'malSearch.multi.review.cancel' | translate }}
+            </button>
+            <button type="button" class="btn-add" [disabled]="adding() || selectedCount() === 0" (click)="confirmAdd()">
+              {{ 'malSearch.multi.review.confirm' | translate: { count: selectedCount() } }}
+            </button>
+          </div>
+        </div>
+      }
+
+      <div class="multi-dock__row">
+        <button
+          type="button"
+          class="multi-dock__count"
+          [disabled]="selectedCount() === 0"
+          (click)="openReview()"
+          [attr.title]="'malSearch.multi.dock.review' | translate"
+        >
+          {{ 'malSearch.multi.dock.selected' | translate: { count: selectedCount() } }}
+        </button>
+
+        <button type="button" class="btn-mini" (click)="selectTopMatches()">
+          {{ 'malSearch.multi.dock.selectTop' | translate }}
+        </button>
+
+        <button type="button" class="btn-mini" [disabled]="selectedCount() === 0" (click)="clearSelection()">
+          {{ 'malSearch.multi.dock.clear' | translate }}
+        </button>
+
+        <label class="multi-dock__status">
+          <span>{{ 'malSearch.multi.dock.status' | translate }}</span>
+          <select [value]="addStatus()" (change)="addStatus.set($any($event.target).value)">
+            @for (status of statuses; track status) {
+              <option [value]="status">{{ ('seasonal.malStatus.' + status) | translate }}</option>
+            }
+          </select>
+        </label>
+
+        @if (adding()) {
+          <span class="multi-dock__adding" role="status" aria-live="polite">
+            {{ 'malSearch.multi.dock.adding' | translate: { done: addDone(), total: addTotal() } }}
+          </span>
+        } @else {
+          <button type="button" class="btn-add" [disabled]="selectedCount() === 0" (click)="openReview()">
+            {{ 'malSearch.multi.dock.add' | translate: { count: selectedCount() } }}
+          </button>
+        }
+      </div>
+    </div>
+  }
+</section>
+
+@if (panelItem(); as item) {
+  <app-anime-detail-panel
+    [malId]="item.malId"
+    [seasonalItem]="item"
+    (closed)="closePanel()"
+  />
+}

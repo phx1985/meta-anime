@@ -1,11 +1,38 @@
-<div class="mal-search-page">
+<div class="mal-search-page" [class.mal-search-page--multi]="multiSearch()">
 
   <div class="container py-5">
     <!-- Page header -->
     <div class="mal-search-header mb-4">
       <h1 class="mal-search-title">{{ 'malSearch.title' | translate }}</h1>
       <p class="mal-search-subtitle">{{ 'malSearch.subtitle' | translate }}</p>
+
+      <div class="mode-switch" role="tablist" [attr.aria-label]="'malSearch.mode.label' | translate">
+        <button
+          type="button"
+          role="tab"
+          class="mode-switch__btn"
+          [class.is-active]="!multiSearch()"
+          [attr.aria-selected]="!multiSearch()"
+          (click)="multiSearch.set(false)"
+        >
+          {{ 'malSearch.mode.single' | translate }}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          class="mode-switch__btn"
+          [class.is-active]="multiSearch()"
+          [attr.aria-selected]="multiSearch()"
+          (click)="multiSearch.set(true)"
+        >
+          {{ 'malSearch.mode.multi' | translate }}
+        </button>
+      </div>
     </div>
+
+    @if (multiSearch()) {
+      <app-mal-multi-search (closed)="multiSearch.set(false)" />
+    } @else {
 
     <!-- ── Search card (primary action of the view) ──────────────────────── -->
     <div class="search-card mb-4" role="search">
@@ -136,6 +163,331 @@
     }
 
 <!-- Filter content template (shared by desktop accordion and mobile sheet) -->
+
+    <!-- ── /Filter card ─────────────────────────────────────────────────── -->
+
+    <!-- Error state -->
+    @if (error()) {
+      <div class="mal-search-error">
+        <app-ui-state-panel
+          variant="error"
+          [heading]="'malSearch.error' | translate"
+          [actionLabel]="'common.retry' | translate"
+          (action)="retrySearch()"
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
+            <line x1="12" y1="9" x2="12" y2="13"/>
+            <line x1="12" y1="17" x2="12.01" y2="17"/>
+          </svg>
+        </app-ui-state-panel>
+      </div>
+    }
+
+    <!-- Loading state — structural skeleton matching the card grid geometry -->
+    @if (loading()) {
+      <div class="mal-search-loading">
+        <div class="mal-search-grid mal-search-grid--skeleton" role="status" aria-busy="true">
+          <span class="visually-hidden">{{ 'malSearch.loading' | translate }}</span>
+          @for (s of [1, 2, 3, 4, 5, 6]; track s) {
+            <div class="skeleton-card">
+              <div class="skeleton-card__cover"></div>
+              <div class="skeleton-card__body">
+                <div class="skeleton-bar skeleton-bar--title"></div>
+                <div class="skeleton-bar skeleton-bar--sub"></div>
+                <div class="skeleton-card__pills">
+                  <div class="skeleton-bar skeleton-bar--pill"></div>
+                  <div class="skeleton-bar skeleton-bar--pill"></div>
+                </div>
+                <div class="skeleton-bar"></div>
+                <div class="skeleton-bar"></div>
+                <div class="skeleton-card__meta">
+                  <div class="skeleton-bar skeleton-bar--dot"></div>
+                  <div class="skeleton-bar skeleton-bar--dot"></div>
+                  <div class="skeleton-bar skeleton-bar--dot"></div>
+                </div>
+              </div>
+            </div>
+          }
+        </div>
+      </div>
+    }
+
+    <!-- Anime grid -->
+    @if (!loading() && filteredAnimes().length > 0) {
+      <div class="results-bar mb-2">
+        <div class="provider-legend" aria-hidden="true">
+          <span class="legend-item">
+            <span class="legend-dot legend-dot--mal"></span>
+            <span class="legend-label">{{ 'providers.malShort' | translate }}</span>
+          </span>
+          <span class="legend-item">
+            <span class="legend-dot legend-dot--plex"></span>
+            <span class="legend-label">{{ 'providers.plex' | translate }}</span>
+          </span>
+          <span class="legend-item">
+            <span class="legend-dot legend-dot--sonarr"></span>
+            <span class="legend-label">{{ 'providers.sonarr' | translate }}</span>
+          </span>
+        </div>
+      </div>
+      <div class="mal-search-grid">
+        @for (anime of displayedAnimes(); track anime.malId; let i = $index) {
+          <app-anime-card
+            [anime]="animeDetails().get(anime.malId)!"
+            [seasonalItem]="anime"
+            [glowSuccess]="anime.malId === lastAddedMalId()"
+            (openDetails)="openAnimeDetails($event)"
+            (openDetailsByMalId)="openDetailsByMalId($event)"
+            [style.--i]="i"
+          />
+        }
+      </div>
+    }
+
+    <!-- No results after filtering -->
+    @if (!loading() && !error() && animes().length > 0 && filteredAnimes().length === 0) {
+      <div class="mal-search-empty">
+        <app-ui-state-panel
+          [heading]="'seasonal.filter.noResults' | translate"
+          [actionLabel]="'seasonal.filter.reset' | translate"
+          (action)="resetFilters()"
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="7"/>
+            <path d="M20 20l-3.6-3.6"/>
+            <path d="M8.5 8.5l5 5M13.5 8.5l-5 5"/>
+          </svg>
+        </app-ui-state-panel>
+      </div>
+    }
+
+    <!-- Empty state (no data from API for the query) -->
+    @if (!loading() && !error() && animes().length === 0 && lastSearchedQuery()) {
+      <div class="mal-search-empty">
+        <app-ui-state-panel
+          [heading]="'malSearch.noResults' | translate : { query: lastSearchedQuery() }"
+          [subtext]="'malSearch.empty' | translate"
+          [actionLabel]="'malSearch.searchButton' | translate"
+          (action)="focusSearch()"
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="7"/>
+            <path d="M20 20l-3.6-3.6"/>
+          </svg>
+        </app-ui-state-panel>
+      </div>
+    }
+
+    <!-- Idle prompt (no query entered yet) -->
+    @if (!loading() && !error() && animes().length === 0 && !lastSearchedQuery()) {
+      <div class="mal-search-empty">
+        <app-ui-state-panel
+          [heading]="'malSearch.noQuery' | translate"
+          [subtext]="'malSearch.searchHint' | translate"
+          [actionLabel]="'malSearch.searchButton' | translate"
+          (action)="focusSearch()"
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="7"/>
+            <path d="M20 20l-3.6-3.6"/>
+          </svg>
+        </app-ui-state-panel>
+      </div>
+    }
+    }
+  </div>
+</div>
+
+<!-- ── Mobile filter sheet (dedicated overlay — avoids backdrop-filter stacking context trap) -->
+@if (filterOpen()) {
+  <div class="mobile-filter-backdrop" (click)="filterOpen.set(false)" aria-hidden="true"></div>
+  <div
+    class="mobile-filter-sheet"
+    role="dialog"
+    aria-modal="true"
+    [attr.aria-label]="'seasonal.filter.title' | translate"
+    (keydown.escape)="filterOpen.set(false)"
+  >
+    <div class="mobile-filter-sheet__handle" aria-hidden="true"></div>
+    <div class="mobile-filter-sheet__header">
+      <button type="button" class="mobile-filter-sheet__reset" (click)="resetFilters()"
+        [attr.aria-label]="'seasonal.filter.reset' | translate">
+        {{ 'seasonal.filter.reset' | translate }}
+      </button>
+      <span class="mobile-filter-sheet__title">{{ 'seasonal.filter.title' | translate }}</span>
+      <button type="button" class="mobile-filter-sheet__apply" (click)="applyFilters(); filterOpen.set(false)"
+        [attr.aria-label]="'seasonal.filter.apply' | translate">
+        {{ 'seasonal.filter.apply' | translate }}
+      </button>
+    </div>
+    <ng-container *ngTemplateOutlet="filterBodyTpl"></ng-container>
+  </div>
+}
+
+<!-- ── Presets bottom sheet (mobile) ───────────────────────────────────── -->
+@if (presetsSheetOpen()) {
+  <div class="presets-sheet-backdrop" (click)="presetsSheetOpen.set(false)" role="dialog" aria-modal="true" [attr.aria-label]="'seasonal.filter.presets.label' | translate">
+    <div class="presets-sheet" (click)="$event.stopPropagation()" (keydown.escape)="presetsSheetOpen.set(false)">
+      <div class="presets-sheet__handle" aria-hidden="true"></div>
+      <div class="presets-sheet__header">
+        <span class="presets-sheet__title">{{ 'seasonal.filter.presets.label' | translate }}</span>
+        <button type="button" class="presets-sheet__close" (click)="presetsSheetOpen.set(false)" [attr.aria-label]="'common.close' | translate">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+
+      <!-- Custom presets -->
+      <div class="presets-sheet__section">
+        <span class="presets-sheet__section-label">{{ 'seasonal.filter.presets.myPresets' | translate }}</span>
+        @if (savedPresets().length === 0) {
+          <p class="presets-sheet__empty">{{ 'seasonal.filter.presets.noPresets' | translate }}</p>
+        }
+        <app-ui-preset-chips
+          [presets]="presetChipsItems()"
+          [activeName]="activePresetName()"
+          [showCheck]="true"
+          [deleteLabel]="'seasonal.filter.presets.delete' | translate"
+          (apply)="applyPresetById($event.id)"
+          (delete)="deletePreset($event.id, $any($event.event))"
+        />
+      </div>
+
+      <!-- Save current filters as preset -->
+      <div class="presets-sheet__footer">
+        <button type="button" class="presets-sheet__save-btn" (click)="openSavePreset()">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+          {{ 'seasonal.filter.presets.saveAs' | translate }}
+        </button>
+      </div>
+    </div>
+  </div>
+}
+
+<!-- ── Genre / Theme / Demographic filter popovers (fixed overlay — never clipped) ─── -->
+
+@if (genreDropdownOpen) {
+  <app-ui-fp-popover
+    [title]="'seasonal.filter.genre' | translate"
+    [items]="sortedGenreList()"
+    [selected]="filterGenre()"
+    [search]="genreSearch"
+    [searchable]="true"
+    [operator]="genreOperator()"
+    [showOperator]="filterGenre().length > 1"
+    [searchPlaceholder]="'seasonal.filter.filterPlaceholder' | translate"
+    [clearLabel]="'seasonal.filter.clear' | translate"
+    [doneLabel]="'seasonal.filter.done' | translate"
+    [closeLabel]="'common.close' | translate"
+    (closed)="genreDropdownOpen = false"
+    (searchChange)="genreSearch = $event"
+    (itemToggle)="toggleGenre($event.key, $event.event)"
+    (clearAll)="clearGenres($event)"
+    (operatorChange)="onFilterOperatorChange('genre', $event)"
+  />
+}
+
+@if (themeDropdownOpen) {
+  <app-ui-fp-popover
+    [title]="'seasonal.filter.theme' | translate"
+    [items]="sortedThemeList()"
+    [selected]="filterTheme()"
+    [search]="themeSearch"
+    [searchable]="true"
+    [operator]="themeOperator()"
+    [showOperator]="filterTheme().length > 1"
+    [searchPlaceholder]="'seasonal.filter.filterPlaceholder' | translate"
+    [clearLabel]="'seasonal.filter.clear' | translate"
+    [doneLabel]="'seasonal.filter.done' | translate"
+    [closeLabel]="'common.close' | translate"
+    (closed)="themeDropdownOpen = false"
+    (searchChange)="themeSearch = $event"
+    (itemToggle)="toggleTheme($event.key, $event.event)"
+    (clearAll)="clearThemes($event)"
+    (operatorChange)="onFilterOperatorChange('theme', $event)"
+  />
+}
+
+@if (demographicDropdownOpen) {
+  <app-ui-fp-popover
+    [title]="'seasonal.filter.demographic' | translate"
+    [items]="sortedDemographicList()"
+    [selected]="filterDemographic()"
+    [search]="demographicSearch"
+    [searchable]="false"
+    [operator]="demographicOperator()"
+    [showOperator]="filterDemographic().length > 1"
+    [searchPlaceholder]="'seasonal.filter.filterPlaceholder' | translate"
+    [clearLabel]="'seasonal.filter.clear' | translate"
+    [doneLabel]="'seasonal.filter.done' | translate"
+    [closeLabel]="'common.close' | translate"
+    (closed)="demographicDropdownOpen = false"
+    (searchChange)="demographicSearch = $event"
+    (itemToggle)="toggleDemographic($event.key, $event.event)"
+    (clearAll)="clearDemographics($event)"
+    (operatorChange)="onFilterOperatorChange('demographic', $event)"
+  />
+}
+
+<app-anime-detail-panel
+  [animeId]="selectedAnimeId()"
+  [malId]="selectedMalId()"
+  [seasonalItem]="selectedSeasonalItem()"
+  (closed)="closeAnimeDetails()"
+  (addRequested)="onDetailPanelAddRequested()"
+/>
+
+<!-- ── "Add to providers" wizard ── -->
+@if (showAddModal()) {
+  <app-add-series-wizard
+    [showAddModal]="showAddModal()"
+    [addModalItem]="addModalItem()"
+    [addBusy]="addBusy()"
+    [addError]="addError()"
+    [addSuccess]="addSuccess()"
+    [addSonarr]="addSonarr()"
+    [addMal]="addMal()"
+    [expandedProvider]="expandedProvider()"
+    [sonarrRootFolders]="sonarrRootFolders()"
+    [sonarrQualityProfiles]="sonarrQualityProfiles()"
+    [sonarrLoadingOptions]="sonarrLoadingOptions()"
+    [sonarrSearchTerm]="sonarrSearchTerm()"
+    [sonarrSearchResults]="sonarrSearchResults()"
+    [sonarrSearching]="sonarrSearching()"
+    [sonarrSearchError]="sonarrSearchError()"
+    [sonarrSelected]="sonarrSelected()"
+    [sonarrRootFolder]="sonarrRootFolder()"
+    [sonarrProfileId]="sonarrProfileId()"
+    [sonarrMonitor]="sonarrMonitor()"
+    [sonarrSeasonFolder]="sonarrSeasonFolder()"
+    [sonarrSearchMissing]="sonarrSearchMissing()"
+    [addMalStatus]="addMalStatus()"
+    [addMalEpisodes]="addMalEpisodes()"
+    [addMalScore]="addMalScore()"
+    [sonarrEnabled]="providerState.sonarrEnabled()"
+    [addModalInSonarr]="addModalInSonarr"
+    [addModalInMal]="addModalInMal"
+    [addModalAnythingSelected]="addModalAnythingSelected"
+    (closeRequested)="closeAddModal()"
+    (confirmAddRequested)="confirmAdd()"
+    (toggleProviderRequested)="toggleProvider($event)"
+    (toggleAccordionRequested)="toggleAccordion($event)"
+    (sonarrSearchInputChanged)="onSonarrSearchInput($event)"
+    (sonarrResultSelected)="selectSonarrResult($event)"
+    (sonarrRootFolderChanged)="sonarrRootFolder.set($event)"
+    (sonarrProfileIdChanged)="sonarrProfileId.set($event)"
+    (sonarrMonitorChanged)="sonarrMonitor.set($any($event))"
+    (sonarrSeasonFolderChanged)="sonarrSeasonFolder.set($event)"
+    (sonarrSearchMissingChanged)="sonarrSearchMissing.set($event)"
+    (malStatusChanged)="addMalStatus.set($event)"
+    (malEpisodesChanged)="addMalEpisodes.set($event)"
+    (malScoreChanged)="addMalScore.set($event)"
+  />
+}
+
+<app-anime-image-gallery />
+
+<!-- Filter body, shared by the desktop filter card and the mobile sheet. -->
 <ng-template #filterBodyTpl>
           <div class="filter-card__inner">
             <!-- ── Preset bar ──────────────────────────────────────────── -->
@@ -620,324 +972,3 @@
             </div>
           </div>
 </ng-template>
-    <!-- ── /Filter card ─────────────────────────────────────────────────── -->
-
-    <!-- Error state -->
-    @if (error()) {
-      <div class="mal-search-error">
-        <app-ui-state-panel
-          variant="error"
-          [heading]="'malSearch.error' | translate"
-          [actionLabel]="'common.retry' | translate"
-          (action)="retrySearch()"
-        >
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
-            <line x1="12" y1="9" x2="12" y2="13"/>
-            <line x1="12" y1="17" x2="12.01" y2="17"/>
-          </svg>
-        </app-ui-state-panel>
-      </div>
-    }
-
-    <!-- Loading state — structural skeleton matching the card grid geometry -->
-    @if (loading()) {
-      <div class="mal-search-loading">
-        <div class="mal-search-grid mal-search-grid--skeleton" role="status" aria-busy="true">
-          <span class="visually-hidden">{{ 'malSearch.loading' | translate }}</span>
-          @for (s of [1, 2, 3, 4, 5, 6]; track s) {
-            <div class="skeleton-card">
-              <div class="skeleton-card__cover"></div>
-              <div class="skeleton-card__body">
-                <div class="skeleton-bar skeleton-bar--title"></div>
-                <div class="skeleton-bar skeleton-bar--sub"></div>
-                <div class="skeleton-card__pills">
-                  <div class="skeleton-bar skeleton-bar--pill"></div>
-                  <div class="skeleton-bar skeleton-bar--pill"></div>
-                </div>
-                <div class="skeleton-bar"></div>
-                <div class="skeleton-bar"></div>
-                <div class="skeleton-card__meta">
-                  <div class="skeleton-bar skeleton-bar--dot"></div>
-                  <div class="skeleton-bar skeleton-bar--dot"></div>
-                  <div class="skeleton-bar skeleton-bar--dot"></div>
-                </div>
-              </div>
-            </div>
-          }
-        </div>
-      </div>
-    }
-
-    <!-- Anime grid -->
-    @if (!loading() && filteredAnimes().length > 0) {
-      <div class="results-bar mb-2">
-        <div class="provider-legend" aria-hidden="true">
-          <span class="legend-item">
-            <span class="legend-dot legend-dot--mal"></span>
-            <span class="legend-label">{{ 'providers.malShort' | translate }}</span>
-          </span>
-          <span class="legend-item">
-            <span class="legend-dot legend-dot--plex"></span>
-            <span class="legend-label">{{ 'providers.plex' | translate }}</span>
-          </span>
-          <span class="legend-item">
-            <span class="legend-dot legend-dot--sonarr"></span>
-            <span class="legend-label">{{ 'providers.sonarr' | translate }}</span>
-          </span>
-        </div>
-      </div>
-      <div class="mal-search-grid">
-        @for (anime of displayedAnimes(); track anime.malId; let i = $index) {
-          <app-anime-card
-            [anime]="animeDetails().get(anime.malId)!"
-            [seasonalItem]="anime"
-            [glowSuccess]="anime.malId === lastAddedMalId()"
-            (openDetails)="openAnimeDetails($event)"
-            (openDetailsByMalId)="openDetailsByMalId($event)"
-            [style.--i]="i"
-          />
-        }
-      </div>
-    }
-
-    <!-- No results after filtering -->
-    @if (!loading() && !error() && animes().length > 0 && filteredAnimes().length === 0) {
-      <div class="mal-search-empty">
-        <app-ui-state-panel
-          [heading]="'seasonal.filter.noResults' | translate"
-          [actionLabel]="'seasonal.filter.reset' | translate"
-          (action)="resetFilters()"
-        >
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <circle cx="11" cy="11" r="7"/>
-            <path d="M20 20l-3.6-3.6"/>
-            <path d="M8.5 8.5l5 5M13.5 8.5l-5 5"/>
-          </svg>
-        </app-ui-state-panel>
-      </div>
-    }
-
-    <!-- Empty state (no data from API for the query) -->
-    @if (!loading() && !error() && animes().length === 0 && lastSearchedQuery()) {
-      <div class="mal-search-empty">
-        <app-ui-state-panel
-          [heading]="'malSearch.noResults' | translate : { query: lastSearchedQuery() }"
-          [subtext]="'malSearch.empty' | translate"
-          [actionLabel]="'malSearch.searchButton' | translate"
-          (action)="focusSearch()"
-        >
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <circle cx="11" cy="11" r="7"/>
-            <path d="M20 20l-3.6-3.6"/>
-          </svg>
-        </app-ui-state-panel>
-      </div>
-    }
-
-    <!-- Idle prompt (no query entered yet) -->
-    @if (!loading() && !error() && animes().length === 0 && !lastSearchedQuery()) {
-      <div class="mal-search-empty">
-        <app-ui-state-panel
-          [heading]="'malSearch.noQuery' | translate"
-          [subtext]="'malSearch.searchHint' | translate"
-          [actionLabel]="'malSearch.searchButton' | translate"
-          (action)="focusSearch()"
-        >
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <circle cx="11" cy="11" r="7"/>
-            <path d="M20 20l-3.6-3.6"/>
-          </svg>
-        </app-ui-state-panel>
-      </div>
-    }
-  </div>
-</div>
-
-<!-- ── Mobile filter sheet (dedicated overlay — avoids backdrop-filter stacking context trap) -->
-@if (filterOpen()) {
-  <div class="mobile-filter-backdrop" (click)="filterOpen.set(false)" aria-hidden="true"></div>
-  <div
-    class="mobile-filter-sheet"
-    role="dialog"
-    aria-modal="true"
-    [attr.aria-label]="'seasonal.filter.title' | translate"
-    (keydown.escape)="filterOpen.set(false)"
-  >
-    <div class="mobile-filter-sheet__handle" aria-hidden="true"></div>
-    <div class="mobile-filter-sheet__header">
-      <button type="button" class="mobile-filter-sheet__reset" (click)="resetFilters()"
-        [attr.aria-label]="'seasonal.filter.reset' | translate">
-        {{ 'seasonal.filter.reset' | translate }}
-      </button>
-      <span class="mobile-filter-sheet__title">{{ 'seasonal.filter.title' | translate }}</span>
-      <button type="button" class="mobile-filter-sheet__apply" (click)="applyFilters(); filterOpen.set(false)"
-        [attr.aria-label]="'seasonal.filter.apply' | translate">
-        {{ 'seasonal.filter.apply' | translate }}
-      </button>
-    </div>
-    <ng-container *ngTemplateOutlet="filterBodyTpl"></ng-container>
-  </div>
-}
-
-<!-- ── Presets bottom sheet (mobile) ───────────────────────────────────── -->
-@if (presetsSheetOpen()) {
-  <div class="presets-sheet-backdrop" (click)="presetsSheetOpen.set(false)" role="dialog" aria-modal="true" [attr.aria-label]="'seasonal.filter.presets.label' | translate">
-    <div class="presets-sheet" (click)="$event.stopPropagation()" (keydown.escape)="presetsSheetOpen.set(false)">
-      <div class="presets-sheet__handle" aria-hidden="true"></div>
-      <div class="presets-sheet__header">
-        <span class="presets-sheet__title">{{ 'seasonal.filter.presets.label' | translate }}</span>
-        <button type="button" class="presets-sheet__close" (click)="presetsSheetOpen.set(false)" [attr.aria-label]="'common.close' | translate">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
-        </button>
-      </div>
-
-      <!-- Custom presets -->
-      <div class="presets-sheet__section">
-        <span class="presets-sheet__section-label">{{ 'seasonal.filter.presets.myPresets' | translate }}</span>
-        @if (savedPresets().length === 0) {
-          <p class="presets-sheet__empty">{{ 'seasonal.filter.presets.noPresets' | translate }}</p>
-        }
-        <app-ui-preset-chips
-          [presets]="presetChipsItems()"
-          [activeName]="activePresetName()"
-          [showCheck]="true"
-          [deleteLabel]="'seasonal.filter.presets.delete' | translate"
-          (apply)="applyPresetById($event.id)"
-          (delete)="deletePreset($event.id, $any($event.event))"
-        />
-      </div>
-
-      <!-- Save current filters as preset -->
-      <div class="presets-sheet__footer">
-        <button type="button" class="presets-sheet__save-btn" (click)="openSavePreset()">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-          {{ 'seasonal.filter.presets.saveAs' | translate }}
-        </button>
-      </div>
-    </div>
-  </div>
-}
-
-<!-- ── Genre / Theme / Demographic filter popovers (fixed overlay — never clipped) ─── -->
-
-@if (genreDropdownOpen) {
-  <app-ui-fp-popover
-    [title]="'seasonal.filter.genre' | translate"
-    [items]="sortedGenreList()"
-    [selected]="filterGenre()"
-    [search]="genreSearch"
-    [searchable]="true"
-    [operator]="genreOperator()"
-    [showOperator]="filterGenre().length > 1"
-    [searchPlaceholder]="'seasonal.filter.filterPlaceholder' | translate"
-    [clearLabel]="'seasonal.filter.clear' | translate"
-    [doneLabel]="'seasonal.filter.done' | translate"
-    [closeLabel]="'common.close' | translate"
-    (closed)="genreDropdownOpen = false"
-    (searchChange)="genreSearch = $event"
-    (itemToggle)="toggleGenre($event.key, $event.event)"
-    (clearAll)="clearGenres($event)"
-    (operatorChange)="onFilterOperatorChange('genre', $event)"
-  />
-}
-
-@if (themeDropdownOpen) {
-  <app-ui-fp-popover
-    [title]="'seasonal.filter.theme' | translate"
-    [items]="sortedThemeList()"
-    [selected]="filterTheme()"
-    [search]="themeSearch"
-    [searchable]="true"
-    [operator]="themeOperator()"
-    [showOperator]="filterTheme().length > 1"
-    [searchPlaceholder]="'seasonal.filter.filterPlaceholder' | translate"
-    [clearLabel]="'seasonal.filter.clear' | translate"
-    [doneLabel]="'seasonal.filter.done' | translate"
-    [closeLabel]="'common.close' | translate"
-    (closed)="themeDropdownOpen = false"
-    (searchChange)="themeSearch = $event"
-    (itemToggle)="toggleTheme($event.key, $event.event)"
-    (clearAll)="clearThemes($event)"
-    (operatorChange)="onFilterOperatorChange('theme', $event)"
-  />
-}
-
-@if (demographicDropdownOpen) {
-  <app-ui-fp-popover
-    [title]="'seasonal.filter.demographic' | translate"
-    [items]="sortedDemographicList()"
-    [selected]="filterDemographic()"
-    [search]="demographicSearch"
-    [searchable]="false"
-    [operator]="demographicOperator()"
-    [showOperator]="filterDemographic().length > 1"
-    [searchPlaceholder]="'seasonal.filter.filterPlaceholder' | translate"
-    [clearLabel]="'seasonal.filter.clear' | translate"
-    [doneLabel]="'seasonal.filter.done' | translate"
-    [closeLabel]="'common.close' | translate"
-    (closed)="demographicDropdownOpen = false"
-    (searchChange)="demographicSearch = $event"
-    (itemToggle)="toggleDemographic($event.key, $event.event)"
-    (clearAll)="clearDemographics($event)"
-    (operatorChange)="onFilterOperatorChange('demographic', $event)"
-  />
-}
-
-<app-anime-detail-panel
-  [animeId]="selectedAnimeId()"
-  [malId]="selectedMalId()"
-  [seasonalItem]="selectedSeasonalItem()"
-  (closed)="closeAnimeDetails()"
-  (addRequested)="onDetailPanelAddRequested()"
-/>
-
-<!-- ── "Add to providers" wizard ── -->
-@if (showAddModal()) {
-  <app-add-series-wizard
-    [showAddModal]="showAddModal()"
-    [addModalItem]="addModalItem()"
-    [addBusy]="addBusy()"
-    [addError]="addError()"
-    [addSuccess]="addSuccess()"
-    [addSonarr]="addSonarr()"
-    [addMal]="addMal()"
-    [expandedProvider]="expandedProvider()"
-    [sonarrRootFolders]="sonarrRootFolders()"
-    [sonarrQualityProfiles]="sonarrQualityProfiles()"
-    [sonarrLoadingOptions]="sonarrLoadingOptions()"
-    [sonarrSearchTerm]="sonarrSearchTerm()"
-    [sonarrSearchResults]="sonarrSearchResults()"
-    [sonarrSearching]="sonarrSearching()"
-    [sonarrSearchError]="sonarrSearchError()"
-    [sonarrSelected]="sonarrSelected()"
-    [sonarrRootFolder]="sonarrRootFolder()"
-    [sonarrProfileId]="sonarrProfileId()"
-    [sonarrMonitor]="sonarrMonitor()"
-    [sonarrSeasonFolder]="sonarrSeasonFolder()"
-    [sonarrSearchMissing]="sonarrSearchMissing()"
-    [addMalStatus]="addMalStatus()"
-    [addMalEpisodes]="addMalEpisodes()"
-    [addMalScore]="addMalScore()"
-    [sonarrEnabled]="providerState.sonarrEnabled()"
-    [addModalInSonarr]="addModalInSonarr"
-    [addModalInMal]="addModalInMal"
-    [addModalAnythingSelected]="addModalAnythingSelected"
-    (closeRequested)="closeAddModal()"
-    (confirmAddRequested)="confirmAdd()"
-    (toggleProviderRequested)="toggleProvider($event)"
-    (toggleAccordionRequested)="toggleAccordion($event)"
-    (sonarrSearchInputChanged)="onSonarrSearchInput($event)"
-    (sonarrResultSelected)="selectSonarrResult($event)"
-    (sonarrRootFolderChanged)="sonarrRootFolder.set($event)"
-    (sonarrProfileIdChanged)="sonarrProfileId.set($event)"
-    (sonarrMonitorChanged)="sonarrMonitor.set($any($event))"
-    (sonarrSeasonFolderChanged)="sonarrSeasonFolder.set($event)"
-    (sonarrSearchMissingChanged)="sonarrSearchMissing.set($event)"
-    (malStatusChanged)="addMalStatus.set($event)"
-    (malEpisodesChanged)="addMalEpisodes.set($event)"
-    (malScoreChanged)="addMalScore.set($event)"
-  />
-}
-
-<app-anime-image-gallery />

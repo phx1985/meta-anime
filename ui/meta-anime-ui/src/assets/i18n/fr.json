@@ -465,6 +465,76 @@
       "monitorSpecials": "Surveiller les spéciaux",
       "unmonitorSpecials": "Ne plus surveiller les spéciaux",
       "none": "Aucun"
+    },
+    "multi": {
+      "title": "Recherche multiple et ajout groupé",
+      "hint": "Un titre par ligne — sans limite. Les lignes vides, les doublons et les titres de moins de 3 caractères sont gérés automatiquement.",
+      "placeholder": "Un anime par ligne…",
+      "exit": "Fermer la recherche multiple",
+      "queryCount": "{{count}} titre(s)",
+      "duplicates": "{{count}} doublon(s) ignoré(s)",
+      "tooShortHint": "{{count}} trop court(s) — 3 caractères minimum",
+      "search": "Tout rechercher",
+      "cancel": "Annuler",
+      "pause": "Pause",
+      "resume": "Reprendre",
+      "progress": "Recherche {{done}} / {{total}} requêtes…",
+      "workspace": "{{queries}} requêtes · {{results}} résultats",
+      "editList": "Modifier la liste",
+      "retry": "Réessayer",
+      "alreadyInList": "Dans ma liste",
+      "select": "Sélectionner {{title}}",
+      "cluster": {
+        "pick": "Sélectionner le meilleur résultat de {{title}}"
+      },
+      "state": {
+        "empty": "Aucun résultat",
+        "error": "Échec",
+        "tooShort": "Trop court"
+      },
+      "issues": {
+        "empty": "{{count}} sans résultat",
+        "tooShort": "{{count}} trop court(s)",
+        "error": "{{count}} erreur(s)",
+        "view": "Voir",
+        "hide": "Masquer",
+        "retryAll": "Tout réessayer ({{count}})"
+      },
+      "filter": {
+        "label": "Filtrer par statut de liste",
+        "all": "Tous",
+        "missing": "Pas dans la liste",
+        "owned": "Déjà dans la liste",
+        "empty": "Aucune fiche ne correspond à ce filtre."
+      },
+      "summary": {
+        "showingAll": "{{total}} résultats",
+        "showingFiltered": "{{visible}} sur {{total}} résultats · {{hidden}} masqués",
+        "added": "{{count}} ajouté(s) à votre liste.",
+        "failed": "{{count}} en échec.",
+        "retryFailed": "Réessayer les échecs ({{count}})"
+      },
+      "dock": {
+        "region": "Actions groupées",
+        "selected": "{{count}} animé(s) sélectionné(s)",
+        "selectTop": "Sélectionner les #1",
+        "clear": "Tout effacer",
+        "status": "Statut",
+        "add": "Ajouter ({{count}})",
+        "adding": "Ajout {{done}} / {{total}}…",
+        "review": "Vérifier la sélection"
+      },
+      "review": {
+        "title": "Ajouter {{count}} animé(s) ?",
+        "remove": "Retirer {{title}}",
+        "cancel": "Annuler",
+        "confirm": "Confirmer l'ajout ({{count}})"
+      }
+    },
+    "mode": {
+      "label": "Mode de recherche",
+      "single": "Recherche simple",
+      "multi": "Recherche multiple"
     }
   },
   "gapConfirmModal": {
@@ -2411,7 +2481,7 @@
       "refresh": "Rafraîchir",
       "copy": "Copier",
       "copied": "Copié !",
-      "download": "Télécharger",
+      "download": "Exporter (.txt)",
       "clear": "Vider",
       "searchPlaceholder": "Filtrer les logs…",
       "empty": "Aucune entrée de log pour le moment.",

@@ -4,10 +4,11 @@ using MetaAnime.Core.Interfaces.Repositories;
 using MetaAnime.Domain.Entities;
 using LinqToDB.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace MetaAnime.Infrastructure.Repositories;
 
-public sealed class CacheEntryRepository(MetaAnimeDbContext dbContext) : ICacheEntryRepository
+public sealed class CacheEntryRepository(MetaAnimeDbContext dbContext, ILogger<CacheEntryRepository> logger) : ICacheEntryRepository
 {
     public async Task AddAsync(CacheEntry cacheEntry)
     {
@@ -41,12 +42,11 @@ public sealed class CacheEntryRepository(MetaAnimeDbContext dbContext) : ICacheE
 
     public async Task RemoveAsync(string sourceId, AnimeSource animeSource)
     {
-        var cacheEntry = await GetAsync(animeSource, sourceId);
-        if (cacheEntry != null)
-        {
-            dbContext.CacheEntries.Remove(cacheEntry);
-            await dbContext.SaveChangesAsync();
-        }
+        // ExecuteDelete is idempotent: deleting a row another writer already removed is a no-op
+        // instead of a DbUpdateConcurrencyException from a stale tracked entity.
+        await dbContext.CacheEntries
+            .Where(ce => ce.SourceId == sourceId && ce.AnimeSource == animeSource)
+            .ExecuteDeleteAsync();
     }
 
     public async Task BulkDeleteAllAsync()
@@ -111,7 +111,14 @@ public sealed class CacheEntryRepository(MetaAnimeDbContext dbContext) : ICacheE
             await dbContext.CacheEntries.Where(ce => staleIds.Contains(ce.Id)).ExecuteDeleteAsync();
         }
 
-        await dbContext.SaveChangesAsync();
+        try
+        {
+            await dbContext.SaveChangesAsync();
+        }
+        catch (DbUpdateConcurrencyException conflict)
+        {
+            await RecoverMergeConflictAsync(conflict, animeSource);
+        }
 
         if (toInsert.Count > 0)
             await BulkInsertAsync(toInsert);
@@ -136,10 +143,59 @@ public sealed class CacheEntryRepository(MetaAnimeDbContext dbContext) : ICacheE
         }
 
         // One SaveChanges: the provider batches the row updates into few commands.
-        await dbContext.SaveChangesAsync();
+        try
+        {
+            await dbContext.SaveChangesAsync();
+        }
+        catch (DbUpdateConcurrencyException conflict)
+        {
+            await RecoverMergeConflictAsync(conflict, animeSource);
+        }
     }
 
     #region Private Methods
+
+    /// <summary>
+    /// Keeps a cache merge alive when another writer deleted a row first. Vanished rows are
+    /// re-inserted from the conflicted entities; survivors keep their reloaded database values.
+    /// </summary>
+    private async Task RecoverMergeConflictAsync(DbUpdateConcurrencyException conflict, AnimeSource animeSource)
+    {
+        var missing = await ConcurrencyRecovery.ReloadAndDetachAsync(conflict);
+        var reinsert = conflict.Entries
+            .Select(entry => entry.Entity)
+            .OfType<CacheEntry>()
+            .Where(entry => missing.Contains(entry.Id))
+            .Select(entry => new CacheEntry
+            {
+                AnimeSource = animeSource,
+                SourceId = entry.SourceId,
+                RawData = entry.RawData,
+            })
+            .ToList();
+
+        logger.LogWarning(
+            "Cache merge for {Source} conflicted on {Conflicts} row(s); re-inserting {Gone} deleted row(s).",
+            animeSource,
+            conflict.Entries.Count,
+            reinsert.Count);
+
+        if (reinsert.Count > 0)
+            await BulkInsertAsync(reinsert);
+
+        try
+        {
+            await dbContext.SaveChangesAsync();
+        }
+        catch (DbUpdateConcurrencyException retry)
+        {
+            await ConcurrencyRecovery.ReloadAndDetachAsync(retry);
+            logger.LogWarning(
+                "Cache merge for {Source} conflicted again on {Conflicts} row(s); skipping them until the next sync.",
+                animeSource,
+                retry.Entries.Count);
+        }
+    }
     private static void SetCacheEntryIds(IEnumerable<CacheEntry> cacheEntries)
     {
         foreach (var cacheEntry in cacheEntries)

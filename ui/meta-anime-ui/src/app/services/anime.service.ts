@@ -261,6 +261,14 @@ export class AnimeService {
     return this.http.get<SeasonalAnimeItem[]>(`${this.malBase}/anime-search`, { params });
   }
 
+  /**
+   * Adds several MAL ids to the user's list in one paced batch (multi-search "Add selected").
+   * The server caps a call at 25 ids and reports per-id success — partial results are normal.
+   */
+  bulkAddMalList(items: string[], status = 'plan_to_watch'): Observable<{ succeeded: string[]; failed: string[] }> {
+    return this.http.post<{ succeeded: string[]; failed: string[] }>(`${this.malBase}/bulk-add`, { items, status });
+  }
+
   getCrossLinks(): Observable<CrossLinkEntry[]> {
     return this.http.get<CrossLinkEntry[]>(`${this.malBase}/crosslinks`);
   }

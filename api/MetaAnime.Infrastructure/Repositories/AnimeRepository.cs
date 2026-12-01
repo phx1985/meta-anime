@@ -4,10 +4,11 @@ using MetaAnime.Core.Interfaces.Repositories;
 using MetaAnime.Domain.Entities;
 using LinqToDB.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace MetaAnime.Infrastructure.Repositories;
 
-public sealed class AnimeRepository(MetaAnimeDbContext dbContext) : IAnimeRepository
+public sealed class AnimeRepository(MetaAnimeDbContext dbContext, ILogger<AnimeRepository> logger) : IAnimeRepository
 {
     public async Task AddAsync(Anime anime)
     {
@@ -101,7 +102,44 @@ public sealed class AnimeRepository(MetaAnimeDbContext dbContext) : IAnimeReposi
         }
 
         if (toUpdate.Count > 0)
-            await dbContext.SaveChangesAsync();
+        {
+            try
+            {
+                await dbContext.SaveChangesAsync();
+            }
+            catch (DbUpdateConcurrencyException conflict)
+            {
+                // Another writer deleted or replaced a row between the load and the save. One
+                // stale anime must not abort the whole sync: re-insert the vanished ones and keep
+                // the rest (survivors were reloaded, so the next cycle re-applies them cleanly).
+                var missing = await ConcurrencyRecovery.ReloadAndDetachAsync(conflict);
+                var reinsert = toUpdate
+                    .Where(pair => missing.Contains(pair.Existing.Id))
+                    .Select(pair => pair.Incoming)
+                    .ToList();
+
+                logger.LogWarning(
+                    "Sync update conflicted on {Conflicts} anime row(s); {Gone} were deleted by another writer and are re-inserted.",
+                    conflict.Entries.Count,
+                    reinsert.Count);
+
+                if (reinsert.Count > 0)
+                    await BulkInsertAsync(reinsert);
+
+                try
+                {
+                    await dbContext.SaveChangesAsync();
+                }
+                catch (DbUpdateConcurrencyException retry)
+                {
+                    // Give up on these rows instead of failing the run: the next sync reconciles.
+                    await ConcurrencyRecovery.ReloadAndDetachAsync(retry);
+                    logger.LogWarning(
+                        "Sync update conflicted a second time on {Conflicts} anime row(s); skipping them until the next run.",
+                        retry.Entries.Count);
+                }
+            }
+        }
 
         if (toInsert.Count > 0)
             await BulkInsertAsync(toInsert);

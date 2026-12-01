@@ -6,6 +6,7 @@ using MetaAnime.Application.BackgroundJobs;
 using MetaAnime.Application.Commands;
 using MetaAnime.Application.Contracts;
 using MetaAnime.Application.Queries;
+using MetaAnime.Core.Interfaces.Services;
 using MetaAnime.Utilities.Extensions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -15,7 +16,10 @@ namespace MetaAnime.Controllers;
 [ApiController]
 [ApiVersion("1.0")]
 [Route("api/v1/animes")]
-public sealed class AnimeController(IMediator mediator, IBackgroundJobClient backgroundJobClient)
+public sealed class AnimeController(
+    IMediator mediator,
+    IBackgroundJobClient backgroundJobClient,
+    ISyncStateTracker stateTracker)
     : ControllerBase
 {
     [HttpGet("statistics")]
@@ -263,6 +267,10 @@ public sealed class AnimeController(IMediator mediator, IBackgroundJobClient bac
     [Authorize]
     public IActionResult SyncAll()
     {
+        // A second run would only fight the first one over the same rows: answer cleanly instead.
+        if (stateTracker.IsFullSyncRunning)
+            return Conflict(new { message = "A sync is already running." });
+
         backgroundJobClient.Enqueue<AnimeSyncJob>(job => job.SyncAnimeMetadata(true));
 
         return Accepted(new { message = "Sync started" });

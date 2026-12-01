@@ -197,13 +197,39 @@ export class ServerLogsComponent implements OnDestroy {
   }
 
   download(): void {
-    const text = this.entries()
-      .map((e) => `${e.timestamp} [${e.level}] ${e.category}: ${e.message}${e.exception ? '\n' + e.exception : ''}`)
-      .join('\n');
-    const url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
+    this.logsService
+      .exportLogs(this.level(), this.search())
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (response) => this.saveExport(response.body ?? '', this.fileName(response.headers.get('Content-Disposition'))),
+        // Offline/older API: still give the user what this page holds rather than nothing.
+        error: () => this.saveExport(this.localExportText(), this.fallbackFileName()),
+      });
+  }
+
+  /** Reads `filename=…` out of Content-Disposition; falls back to the timestamped name. */
+  private fileName(disposition: string | null): string {
+    const match = disposition ? /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(disposition) : null;
+    return match?.[1] ? decodeURIComponent(match[1]) : this.fallbackFileName();
+  }
+
+  private fallbackFileName(): string {
+    const now = new Date();
+    const pad = (n: number): string => String(n).padStart(2, '0');
+    return `meta-anime-logs-${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}.txt`;
+  }
+
+  private localExportText(): string {
+    return this.entries()
+      .map((e) => `[${e.timestamp}] [${e.level}] [${e.category}] ${e.message}${e.exception ? '\n' + e.exception : ''}`)
+      .join('\n------------------------------------------------------------\n');
+  }
+
+  private saveExport(text: string, filename: string): void {
+    const url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }));
     const link = document.createElement('a');
     link.href = url;
-    link.download = `meta-anime-logs-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.log`;
+    link.download = filename;
     link.click();
     URL.revokeObjectURL(url);
   }
