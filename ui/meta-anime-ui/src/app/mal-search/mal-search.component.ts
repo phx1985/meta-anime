@@ -10,6 +10,7 @@ import {
   viewChild,
 } from '@angular/core';
 import { CommonModule, NgTemplateOutlet } from '@angular/common';
+import { MalMultiSearchComponent } from './mal-multi-search/mal-multi-search.component';
 import { FormsModule } from '@angular/forms';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Subject, forkJoin, debounceTime, switchMap, of, catchError } from 'rxjs';
@@ -64,7 +65,7 @@ import { UiStatePanelComponent } from '../shared/ui/ui-state-panel/ui-state-pane
   selector: 'app-mal-search',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [CommonModule, FormsModule, TranslatePipe, AnimeCardComponent, AnimeDetailPanelComponent, NgTemplateOutlet, AnimeImageGalleryComponent, AddSeriesWizardComponent, UiSelectComponent, FpPopoverComponent, PillGroupComponent, PresetChipsComponent, UiStatePanelComponent],
+  imports: [CommonModule, FormsModule, TranslatePipe, AnimeCardComponent, AnimeDetailPanelComponent, NgTemplateOutlet, AnimeImageGalleryComponent, AddSeriesWizardComponent, UiSelectComponent, FpPopoverComponent, PillGroupComponent, PresetChipsComponent, UiStatePanelComponent, MalMultiSearchComponent],
   templateUrl: './mal-search.component.html',
   styleUrl: './mal-search.component.scss',
 })
@@ -81,6 +82,39 @@ export class MalSearchComponent {
 
   // ── Search state ─────────────────────────────────────────────────────────
   searchQuery = signal('');
+
+  /** MAL multi-search / multi-add mode (one query per line). */
+  readonly multiSearch = signal(false);
+
+  /** Live handle on the multi panel, so leaving the mode can warn about discarded work. */
+  private readonly multiView = viewChild(MalMultiSearchComponent);
+
+  readonly leaveConfirmOpen = signal(false);
+
+  /**
+   * Single <-> multi switch. Leaving with a run in progress, results on screen or a selection
+   * asks for confirmation first — the panel is unmounted, so that work is gone.
+   */
+  requestModeSwitch(toMulti: boolean): void {
+    if (toMulti === this.multiSearch()) return;
+
+    if (!toMulti && this.multiView()?.hasUnsavedWork()) {
+      this.leaveConfirmOpen.set(true);
+      return;
+    }
+
+    this.leaveConfirmOpen.set(false);
+    this.multiSearch.set(toMulti);
+  }
+
+  confirmLeaveMulti(): void {
+    this.leaveConfirmOpen.set(false);
+    this.multiSearch.set(false);
+  }
+
+  cancelLeaveMulti(): void {
+    this.leaveConfirmOpen.set(false);
+  }
   lastSearchedQuery = signal('');
   private search$ = new Subject<string>();
   /** Live DOM handle on the top search box (state-panel "Search" CTAs focus it). */

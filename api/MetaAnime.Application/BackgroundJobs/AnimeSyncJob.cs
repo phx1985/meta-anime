@@ -22,10 +22,22 @@ public sealed class AnimeSyncJob(
     ILogger<AnimeSyncJob> logger)
 {
     /// <summary>
-    /// Synchronizes anime metadata from external sources
+    /// Synchronizes anime metadata from external sources.
+    ///
+    /// Two guards keep concurrent runs apart: Hangfire's distributed lock (so a schedule and a
+    /// manual trigger never overlap, even across instances) and the in-process state tracker
+    /// (a second trigger exits immediately instead of waiting a minute for the lock).
     /// </summary>
+    [DisableConcurrentExecution(timeoutInSeconds: 3600)]
     public async Task SyncAnimeMetadata(bool forceRefreshKometaMapping = false)
     {
+        if (stateTracker.IsFullSyncRunning)
+        {
+            logger.LogInformation(
+                "Anime sync requested while another run is in progress; skipping this trigger.");
+            return;
+        }
+
         stateTracker.BeginSync();
         logger.LogInformation(Constants.LogMessages.AnimeSyncJob.Starting, DateTime.UtcNow);
         var succeeded = false;
@@ -108,6 +120,14 @@ public sealed class AnimeSyncJob(
 
                 succeeded = true;
             }
+            else if (IsConcurrencyMessage(matchResult.Error.Message))
+            {
+                // A row was rewritten under us and the merge could not recover it; the next cycle
+                // reconciles. Warning, not Error: nothing is broken in the app.
+                logger.LogWarning(
+                    "Sync completed with a concurrency conflict; unmatched rows will be retried on the next run: {ErrorMessage}",
+                    matchResult.Error.Message);
+            }
             else
             {
                 logger.LogError(Constants.LogMessages.AnimeSyncJob.MatchFailed, matchResult.Error.Message);
@@ -145,6 +165,15 @@ public sealed class AnimeSyncJob(
         }
         return false;
     }
+
+    /// <summary>
+    /// True when a failure message reports the same conflict after it was flattened into a
+    /// <c>Result</c> (services catch the exception and return its message).
+    /// </summary>
+    private static bool IsConcurrencyMessage(string? message) =>
+        message is not null
+        && (message.Contains("DbUpdateConcurrencyException", StringComparison.OrdinalIgnoreCase)
+            || message.Contains("expected to affect 1 row(s)", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
     /// Schedules (or reschedules) the anime sync job using the interval configured in the PropertyBag.

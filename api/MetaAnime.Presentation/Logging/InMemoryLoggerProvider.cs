@@ -5,6 +5,10 @@ namespace MetaAnime.Presentation.Logging;
 /// <summary>Teed logger provider that mirrors the API's own log stream into <see cref="InMemoryLogStore"/>.</summary>
 public sealed class InMemoryLoggerProvider(InMemoryLogStore store) : ILoggerProvider
 {
+    /// <inheritdoc cref="LogSuppression.IsSuppressed" />
+    public static bool IsSuppressed(string category, LogLevel level) =>
+        LogSuppression.IsSuppressed(category, level.ToString());
+
     public ILogger CreateLogger(string categoryName) => new StoreLogger(store, categoryName);
 
     public void Dispose()
@@ -16,7 +20,8 @@ public sealed class InMemoryLoggerProvider(InMemoryLogStore store) : ILoggerProv
     {
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
 
-        public bool IsEnabled(LogLevel logLevel) => logLevel >= LogLevel.Information;
+        public bool IsEnabled(LogLevel logLevel) =>
+            logLevel >= LogLevel.Information && !InMemoryLoggerProvider.IsSuppressed(category, logLevel);
 
         public void Log<TState>(
             LogLevel logLevel,

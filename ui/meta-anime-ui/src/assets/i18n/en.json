@@ -465,6 +465,89 @@
       "monitorSpecials": "Monitor Specials",
       "unmonitorSpecials": "Unmonitor Specials",
       "none": "None"
+    },
+    "multi": {
+      "title": "Multi-search & batch add",
+      "hint": "One title per line — no limit. Blank lines, duplicates and lines under 3 characters are handled for you.",
+      "placeholder": "One anime per line…",
+      "exit": "Close multi-search",
+      "queryCount": "{{count}} title(s)",
+      "duplicates": "{{count}} duplicate(s) ignored",
+      "tooShortHint": "{{count}} too short — 3 characters minimum",
+      "search": "Search all",
+      "cancel": "Cancel",
+      "pause": "Pause",
+      "resume": "Resume",
+      "progress": "Searching {{done}} / {{total}} queries…",
+      "workspace": "{{queries}} queries · {{results}} results",
+      "editList": "Edit list",
+      "retry": "Retry",
+      "alreadyInList": "In list",
+      "select": "Select {{title}}",
+      "cluster": {
+        "pick": "Select the top match for {{title}}",
+        "unpick": "Remove {{title}} from selection"
+      },
+      "state": {
+        "empty": "No match",
+        "error": "Failed",
+        "tooShort": "Too short",
+        "cancelled": "Cancelled"
+      },
+      "issues": {
+        "empty": "{{count}} no match",
+        "tooShort": "{{count}} too short",
+        "error": "{{count}} error(s)",
+        "view": "View",
+        "hide": "Hide",
+        "retryAll": "Retry all ({{count}})",
+        "cancelled": "{{count}} cancelled"
+      },
+      "filter": {
+        "label": "Filter by list status",
+        "all": "All",
+        "missing": "Not in list",
+        "owned": "Already in list",
+        "empty": "No card matches this filter."
+      },
+      "summary": {
+        "showingAll": "{{total}} results",
+        "showingFiltered": "Showing {{visible}} of {{total}} results · {{hidden}} hidden",
+        "added": "{{count}} added to your list.",
+        "failed": "{{count}} failed.",
+        "retryFailed": "Retry failed ({{count}})",
+        "dismiss": "Dismiss summary"
+      },
+      "dock": {
+        "region": "Batch actions",
+        "selected": "{{count}} anime selected",
+        "selectTop": "Select top unowned",
+        "clear": "Clear",
+        "status": "Status",
+        "add": "Add ({{count}})",
+        "adding": "Adding {{done}} / {{total}}…",
+        "review": "Review the selection"
+      },
+      "review": {
+        "title": "Add {{count}} anime?",
+        "remove": "Remove {{title}}",
+        "cancel": "Cancel",
+        "confirm": "Confirm add ({{count}})"
+      },
+      "pausing": "Pausing…",
+      "paused": "Paused",
+      "loadMore": "Show more results ({{count}} remaining)",
+      "leaveConfirm": {
+        "title": "Leave multi-search?",
+        "body": "Current results and selection will be cleared.",
+        "stay": "Stay",
+        "leave": "Switch to single search"
+      }
+    },
+    "mode": {
+      "label": "Search mode",
+      "single": "Single Search",
+      "multi": "Multi-Search"
     }
   },
   "gapConfirmModal": {
@@ -2411,7 +2494,7 @@
       "refresh": "Refresh",
       "copy": "Copy",
       "copied": "Copied!",
-      "download": "Download",
+      "download": "Export (.txt)",
       "clear": "Clear",
       "searchPlaceholder": "Filter logs…",
       "empty": "No log entries yet.",

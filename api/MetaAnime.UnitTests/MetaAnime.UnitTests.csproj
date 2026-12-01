@@ -64,7 +64,14 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Controller tests (MalController bulk-add): the web project + its framework. -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="../MetaAnime.Application/MetaAnime.Application.csproj" />
+    <ProjectReference Include="../MetaAnime.Infrastructure/MetaAnime.Infrastructure.csproj" />
+    <ProjectReference Include="../MetaAnime.Presentation/MetaAnime.Presentation.csproj" />
     <ProjectReference Include="../MetaAnime.Core/MetaAnime.Core.csproj" />
     <ProjectReference Include="../MetaAnime.Domain/MetaAnime.Domain.csproj" />
     <ProjectReference Include="../MetaAnime.Infrastructure.Kometa/MetaAnime.Infrastructure.Kometa.csproj" />
