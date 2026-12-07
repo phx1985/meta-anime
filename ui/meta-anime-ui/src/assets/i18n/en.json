@@ -2471,7 +2471,8 @@
     },
     "view": {
       "timeline": "Timeline",
-      "logs": "Server logs"
+      "logs": "Server logs",
+      "scrobble": "Plex → MAL"
     },
     "backfill": {
       "firstRun": {
@@ -2508,6 +2509,35 @@
         "info": "Info",
         "warn": "Warn",
         "error": "Error"
+      }
+    },
+    "scrobble": {
+      "title": "Progress Plex → MyAnimeList",
+      "subtitle": "{{count}} anime behind on MyAnimeList",
+      "refresh": "Refresh",
+      "selectAll": "Select all",
+      "clearSelection": "Clear selection",
+      "apply": "Apply ({{count}})",
+      "pacingHint": "Writes are spaced about three per second to stay inside MAL rate limits.",
+      "applyFailed": "The batch could not be sent. Nothing was written — try again.",
+      "selectRow": "Select {{title}}",
+      "episodes": "ep.",
+      "plexWatched": "{{count}} watched on Plex",
+      "applied": "Applied",
+      "failed": "Failed",
+      "receipt": "{{count}} update(s) written to MyAnimeList",
+      "status": {
+        "watching": "Watching",
+        "completed": "Completed"
+      },
+      "empty": {
+        "title": "All synced",
+        "body": "Plex has nothing MyAnimeList is missing right now."
+      },
+      "error": {
+        "title": "Preview unavailable",
+        "body": "The preview could not be loaded. Check the MAL and Plex connections, then try again.",
+        "retry": "Try again"
       }
     }
   }

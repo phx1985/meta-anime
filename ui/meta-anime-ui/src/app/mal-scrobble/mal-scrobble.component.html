@@ -1,0 +1,130 @@
+<section class="scrobble" [class.scrobble--busy]="applying()" [attr.aria-busy]="applying()">
+
+  <header class="scrobble__head">
+    <div class="scrobble__intro">
+      <h2 class="scrobble__title">{{ 'activity.scrobble.title' | translate }}</h2>
+      @if (!loading() && !loadFailed()) {
+        <p class="scrobble__subtitle">
+          {{ 'activity.scrobble.subtitle' | translate: { count: items().length } }}
+        </p>
+      }
+    </div>
+
+    <div class="scrobble__actions">
+      <button type="button" class="scrobble-btn" (click)="load()"
+        [disabled]="loading() || applying()">
+        <span class="scrobble-btn__glyph" [class.scrobble-btn__glyph--spin]="loading()" aria-hidden="true">↻</span>
+        {{ 'activity.scrobble.refresh' | translate }}
+      </button>
+
+      <button type="button" class="scrobble-btn" (click)="toggleAll()"
+        [disabled]="pending().length === 0 || applying()">
+        {{ (allSelected() ? 'activity.scrobble.clearSelection' : 'activity.scrobble.selectAll') | translate }}
+      </button>
+
+      <button type="button" class="scrobble-btn scrobble-btn--primary" (click)="applySelected()"
+        [disabled]="!canApply()">
+        {{ 'activity.scrobble.apply' | translate: { count: selectedCount() } }}
+      </button>
+    </div>
+  </header>
+
+  @if (items().length > 0) {
+    <p class="scrobble__hint">{{ 'activity.scrobble.pacingHint' | translate }}</p>
+  }
+
+  @if (applyFailed()) {
+    <p class="scrobble__alert" role="alert">{{ 'activity.scrobble.applyFailed' | translate }}</p>
+  }
+
+  @if (loading()) {
+    <ul class="scrobble__skeleton" aria-hidden="true">
+      @for (row of [1, 2, 3, 4]; track row) {
+        <li class="scrobble-skeleton">
+          <span class="scrobble-skeleton__check"></span>
+          <span class="scrobble-skeleton__cover"></span>
+          <span class="scrobble-skeleton__lines">
+            <span class="scrobble-skeleton__line"></span>
+            <span class="scrobble-skeleton__line scrobble-skeleton__line--short"></span>
+          </span>
+        </li>
+      }
+    </ul>
+  } @else if (loadFailed()) {
+    <div class="scrobble__state scrobble__state--error">
+      <h3>{{ 'activity.scrobble.error.title' | translate }}</h3>
+      <p>{{ 'activity.scrobble.error.body' | translate }}</p>
+      <button type="button" class="scrobble-btn" (click)="load()">
+        {{ 'activity.scrobble.error.retry' | translate }}
+      </button>
+    </div>
+  } @else if (items().length === 0) {
+    <div class="scrobble__state scrobble__state--empty">
+      <span class="scrobble__state-glyph" aria-hidden="true">✓</span>
+      <h3>{{ 'activity.scrobble.empty.title' | translate }}</h3>
+      <p>{{ 'activity.scrobble.empty.body' | translate }}</p>
+    </div>
+  } @else {
+    <ul class="scrobble__list">
+      @for (item of items(); track item.malId) {
+        @let outcome = outcomeOf(item.malId);
+        <li class="scrobble-row"
+          [class.scrobble-row--selected]="isSelected(item.malId)"
+          [class.scrobble-row--applied]="outcome?.ok === true"
+          [class.scrobble-row--failed]="outcome?.ok === false">
+
+          <label class="scrobble-row__check">
+            <input type="checkbox" [checked]="isSelected(item.malId)"
+              [disabled]="applying() || outcome !== undefined"
+              (change)="toggle(item.malId)"
+              [attr.aria-label]="'activity.scrobble.selectRow' | translate: { title: item.title }" />
+          </label>
+
+          @if (item.coverImageUrl) {
+            <img class="scrobble-row__cover" [src]="item.coverImageUrl" alt=""
+              loading="lazy" referrerpolicy="no-referrer" (error)="hideCover($event)" />
+          } @else {
+            <span class="scrobble-row__cover scrobble-row__cover--empty" aria-hidden="true">?</span>
+          }
+
+          <div class="scrobble-row__body">
+            <span class="scrobble-row__title">{{ item.title }}</span>
+            <span class="scrobble-row__status"
+              [class.scrobble-row__status--completed]="item.suggestedStatus === 'completed'">
+              {{ ('activity.scrobble.status.' + item.suggestedStatus) | translate }}
+            </span>
+          </div>
+
+          <div class="scrobble-row__meta">
+            <span class="scrobble-row__progress">
+              <span class="scrobble-row__from">{{ item.malWatched }}</span>
+              <span class="scrobble-row__arrow" aria-hidden="true">→</span>
+              <span class="scrobble-row__to">{{ item.suggestedEpisodes }}</span>
+              <span class="scrobble-row__unit">{{ 'activity.scrobble.episodes' | translate }}</span>
+            </span>
+            <span class="scrobble-row__source">
+              {{ 'activity.scrobble.plexWatched' | translate: { count: item.plexWatched } }}
+            </span>
+
+            @if (outcome?.ok === true) {
+              <span class="scrobble-row__receipt scrobble-row__receipt--ok" role="status">
+                {{ 'activity.scrobble.applied' | translate }}
+              </span>
+            } @else if (outcome && outcome.ok === false) {
+              <span class="scrobble-row__receipt scrobble-row__receipt--fail" role="status"
+                [attr.title]="outcome.error">
+                {{ 'activity.scrobble.failed' | translate }}
+              </span>
+            }
+          </div>
+        </li>
+      }
+    </ul>
+
+    @if (appliedCount() > 0) {
+      <p class="scrobble__receipt" role="status">
+        {{ 'activity.scrobble.receipt' | translate: { count: appliedCount() } }}
+      </p>
+    }
+  }
+</section>

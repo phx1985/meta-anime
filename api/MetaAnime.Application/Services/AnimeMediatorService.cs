@@ -43,6 +43,7 @@ public sealed class AnimeMediatorService(
     AniListCastService anilistCastService,
     AniListOriginService anilistOriginService,
     ActivityLogService activityLog,
+    IActivityLogRepository activityLogRepository,
     IMemoryCache cache,
     IOptions<MalSettings> malOptions,
     ILogger<AnimeMediatorService> logger)
@@ -2378,6 +2379,179 @@ public sealed class AnimeMediatorService(
         {
             return Result.Failure<IReadOnlyDictionary<string, AnimeCoverInfo>>(new(Constants.Errors.ResolveMalCoversAsync, ex.Message));
         }
+    }
+
+
+    // ── Plex → MAL scrobble (preview + apply) ──────────────────────────────────
+
+    /// <summary>Upper bound of one apply batch, same ceiling as MAL bulk-add.</summary>
+    private const int MaxScrobbleBatch = 25;
+
+    /// <summary>Minimum spacing between two MAL list writes (~3 requests/second).</summary>
+    private static readonly TimeSpan ScrobblePacing = TimeSpan.FromMilliseconds(350);
+
+    /// <summary>
+    /// Pending Plex→MAL progress updates: every anime where the distinct episodes Plex recorded
+    /// are ahead of the cached MAL <c>num_episodes_watched</c>. Read-only — nothing is written
+    /// here, the user reviews the list first.
+    /// </summary>
+    public async Task<Result<MalScrobblePreviewResponse>> GetMalScrobblePreviewAsync()
+    {
+        try
+        {
+            var malList = await ReadMalListSnapshotAsync();
+
+            // The poller keeps a 365-day window; progress must see the whole of it or a show
+            // watched last year would look untouched.
+            var since = DateTimeOffset.UtcNow.AddDays(-365);
+            var rows = await activityLogRepository.GetSinceAsync(since);
+
+            var plexEvents = rows
+                .Where(row => row.Type == ActivityType.EpisodeWatched && row.MalId is not null)
+                .Select(row => new MalScrobbleCalculator.PlexWatchEvent(row.MalId, row.MetadataJson, row.ExternalEventKey));
+            var plexWatched = MalScrobbleCalculator.CountPlexWatched(plexEvents);
+
+            var animeIds = await GetAnimeIdsByMalIdAsync();
+            var candidates = MalScrobbleCalculator.Compute(malList, plexWatched, animeIds);
+
+            return Result.Success(new MalScrobblePreviewResponse(
+                candidates
+                    .Select(c => new MalScrobbleCandidateResponse(
+                        c.MalId, c.AnimeId, c.Title, c.CoverImageUrl,
+                        c.MalWatched, c.PlexWatched, c.SuggestedEpisodes, c.SuggestedStatus))
+                    .ToList()));
+        }
+        catch (Exception ex)
+        {
+            return Result.Failure<MalScrobblePreviewResponse>(new(Constants.Errors.GetMalScrobblePreview, ex.Message));
+        }
+    }
+
+    /// <summary>
+    /// Writes the selected updates to MAL, one id at a time and never faster than
+    /// <see cref="ScrobblePacing"/>. Partial success is the normal outcome: each id is reported
+    /// in <c>Succeeded</c> or <c>Failed</c>, and a failure never rolls back what already landed.
+    /// </summary>
+    public async Task<Result<MalScrobbleApplyResponse>> ApplyMalScrobblesAsync(
+        IReadOnlyList<MalScrobbleApplyItem> items, CancellationToken cancellationToken = default)
+    {
+        var batch = (items ?? [])
+            .Where(item => item is not null)
+            .GroupBy(item => item.MalId)
+            .Select(group => group.First())
+            .ToList();
+
+        if (batch.Count is 0 or > MaxScrobbleBatch)
+            return Result.Failure<MalScrobbleApplyResponse>(
+                new(Constants.Errors.MalScrobbleBatchInvalid, $"A scrobble batch must contain 1-{MaxScrobbleBatch} ids."));
+
+        var succeeded = new List<int>(batch.Count);
+        var failed = new List<MalScrobbleFailure>();
+
+        for (var i = 0; i < batch.Count; i++)
+        {
+            var item = batch[i];
+
+            if (item.MalId <= 0 || item.EpisodesWatched < 0 || !ValidMalListStatuses.Contains(item.Status))
+            {
+                failed.Add(new MalScrobbleFailure(item.MalId, Constants.Errors.MalScrobbleItemInvalid));
+                continue;
+            }
+
+            try
+            {
+                var result = await UpdateMalListStatusAsync(
+                    item.MalId.ToString(CultureInfo.InvariantCulture),
+                    item.Status,
+                    item.EpisodesWatched,
+                    0);
+
+                if (result.IsFailure)
+                {
+                    logger.LogWarning(
+                        "MAL scrobble write failed for '{MalId}': {ErrorCode} — {ErrorMessage}",
+                        item.MalId, result.Error.Code, result.Error.Message);
+                    failed.Add(new MalScrobbleFailure(item.MalId, result.Error.Code));
+                }
+                else
+                {
+                    succeeded.Add(item.MalId);
+                }
+            }
+            catch (MalAuthenticationException ex)
+            {
+                // Never log the token — the message only states that auth is gone.
+                logger.LogWarning("MAL authentication failure during scrobble apply at '{MalId}': {Message}", item.MalId, ex.Message);
+                failed.Add(new MalScrobbleFailure(item.MalId, "MAL.AuthenticationFailed"));
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "MAL scrobble apply threw for '{MalId}'", item.MalId);
+                failed.Add(new MalScrobbleFailure(item.MalId, Constants.Errors.ApplyMalScrobbles));
+            }
+
+            // MAL enforces ~3 requests/second; space the writes even when one just failed.
+            if (i < batch.Count - 1)
+                await Task.Delay(ScrobblePacing, cancellationToken);
+        }
+
+        return Result.Success(new MalScrobbleApplyResponse(succeeded, failed));
+    }
+
+    /// <summary>MAL list statuses the apply endpoint accepts (mirrors the controller's list).</summary>
+    private static readonly HashSet<string> ValidMalListStatuses =
+        new(StringComparer.Ordinal) { "watching", "completed", "on_hold", "dropped", "plan_to_watch" };
+
+    /// <summary>
+    /// The user's list as the cached MAL payloads describe it. Entries without a
+    /// <c>my_list_status</c> are not on the list at all and cannot be scrobbled onto it.
+    /// </summary>
+    private async Task<List<MalScrobbleCalculator.MalListEntry>> ReadMalListSnapshotAsync()
+    {
+        var entries = new List<MalScrobbleCalculator.MalListEntry>();
+
+        var cacheResult = await cacheEntryService.GetAsync(AnimeSource.MyAnimeList);
+        if (cacheResult.IsFailure) return entries;
+
+        foreach (var entry in cacheResult.Value)
+        {
+            if (string.IsNullOrWhiteSpace(entry.RawData)) continue;
+
+            try
+            {
+                var malAnime = JsonSerializer.Deserialize<MalAnime>(entry.RawData, JsonOptions);
+                if (malAnime?.MyListStatus is null || malAnime.Id <= 0) continue;
+
+                entries.Add(new MalScrobbleCalculator.MalListEntry(
+                    malAnime.Id,
+                    malAnime.Title ?? entry.SourceId,
+                    malAnime.MainPicture?.Large ?? malAnime.MainPicture?.Medium,
+                    malAnime.MyListStatus.NumEpisodesWatched,
+                    malAnime.MyListStatus.Status,
+                    malAnime.NumEpisodes));
+            }
+            catch (JsonException ex)
+            {
+                // One unreadable cache row must not empty the whole preview.
+                logger.LogWarning(ex, Constants.LogMessages.AnimeMediatorService.MalCacheDeserializeFailed, entry.SourceId);
+            }
+        }
+
+        return entries;
+    }
+
+    /// <summary>MAL id → local anime id, so the preview can open the detail drawer.</summary>
+    private async Task<Dictionary<int, Guid>> GetAnimeIdsByMalIdAsync()
+    {
+        var map = new Dictionary<int, Guid>();
+
+        foreach (var anime in await animeRepository.GetAllBySourceAsync(AnimeSource.MyAnimeList))
+        {
+            if (int.TryParse(anime.SourceId, NumberStyles.Integer, CultureInfo.InvariantCulture, out var malId))
+                map.TryAdd(malId, anime.Id);
+        }
+
+        return map;
     }
 
     /// <summary>Parallelism bound for last-resort live MAL cover lookups.</summary>

@@ -1,6 +1,7 @@
 using Asp.Versioning;
 using Mediator;
 using MetaAnime.Application.Commands;
+using MetaAnime.Application.Contracts;
 using MetaAnime.Application.Interfaces;
 using MetaAnime.Application.Queries;
 using MetaAnime.Core.Interfaces.Services;
@@ -148,6 +149,62 @@ public sealed class MalController(
         return Ok(new MalBulkAddResponse(succeeded, failed));
     }
 
+
+    /// <summary>
+    /// Preview of Plex→MAL progress updates: anime where Plex has watched episodes the user's MAL
+    /// list has not recorded yet. Nothing is written — the user reviews and selects.
+    /// </summary>
+    [HttpGet("scrobble-preview")]
+    [Authorize]
+    public async Task<ActionResult<MalScrobblePreviewResponse>> GetScrobblePreview()
+    {
+        try
+        {
+            var result = await animeMediatorService.GetMalScrobblePreviewAsync();
+            if (result.IsFailure)
+            {
+                logger.LogError("MAL scrobble preview failed: {Error}", result.Error.Message);
+                return this.ToErrorResult(result);
+            }
+
+            return Ok(result.Value);
+        }
+        catch (MalAuthenticationException ex)
+        {
+            logger.LogWarning("MAL authentication failure building the scrobble preview: {Message}", ex.Message);
+            return Unauthorized(new { code = "MAL.AuthenticationFailed", message = ex.Message });
+        }
+    }
+
+    /// <summary>
+    /// Applies the selected progress updates to MAL, one paced write per id. Partial success is
+    /// expected: the response lists what landed and why the rest did not, and stays HTTP 200.
+    /// </summary>
+    [HttpPost("scrobble-apply")]
+    [Authorize]
+    public async Task<ActionResult<MalScrobbleApplyResponse>> ApplyScrobbles([FromBody] MalScrobbleApplyRequest request)
+    {
+        var items = request.Items ?? [];
+        if (items.Count is 0 or > MaxBulkAddItems)
+            return BadRequest(PresentationConstants.Messages.MalScrobbleBatchInvalid);
+
+        try
+        {
+            var result = await animeMediatorService.ApplyMalScrobblesAsync(items, HttpContext.RequestAborted);
+            if (result.IsFailure)
+            {
+                logger.LogError("MAL scrobble apply failed: {Error}", result.Error.Message);
+                return this.ToErrorResult(result);
+            }
+
+            return Ok(result.Value);
+        }
+        catch (MalAuthenticationException ex)
+        {
+            logger.LogWarning("MAL authentication failure applying scrobbles: {Message}", ex.Message);
+            return Unauthorized(new { code = "MAL.AuthenticationFailed", message = ex.Message });
+        }
+    }
     /// <summary>Attempts to refresh the MAL access token using the stored refresh token.</summary>
     [HttpPost("token/refresh")]
     [Authorize]

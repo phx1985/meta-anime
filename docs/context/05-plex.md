@@ -43,3 +43,6 @@ GET /status/sessions/history/all   (server-wide!)
   library merge.
 - Plex membership alone never makes an anime "owned" in MAL terms — the badge and the write path are
   separate concepts.
+- Those `EpisodeWatched` rows are also the input of the Plex → MAL scrobble preview
+  (`MalScrobbleCalculator`: distinct `(season, episode)` per MAL id, latest 365 days). The preview
+  never writes; a user-selected batch goes through `POST /api/v1/mal/scrobble-apply`.

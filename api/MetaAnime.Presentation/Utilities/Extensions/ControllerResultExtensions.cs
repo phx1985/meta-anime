@@ -34,6 +34,8 @@ public static class ControllerResultExtensions
         MetaAnime.Application.Constants.Errors.AuthNotEnabled => StatusCodes.Status400BadRequest,
         MetaAnime.Application.Constants.Errors.PropertyBagKeyNotAllowed => StatusCodes.Status400BadRequest,
         MetaAnime.Application.Constants.Errors.InvalidBotKunProviderUrl => StatusCodes.Status400BadRequest,
+        MetaAnime.Application.Constants.Errors.MalScrobbleBatchInvalid => StatusCodes.Status400BadRequest,
+        MetaAnime.Application.Constants.Errors.MalScrobbleItemInvalid => StatusCodes.Status400BadRequest,
         MetaAnime.Infrastructure.MyAnimeList.Constants.Errors.InvalidSearchQuery => StatusCodes.Status400BadRequest,
         _ => StatusCodes.Status500InternalServerError,
     };

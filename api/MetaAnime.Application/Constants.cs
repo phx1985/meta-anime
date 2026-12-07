@@ -84,6 +84,12 @@ public static class Constants
         public const string GetCrossLinks = "Error.GetCrossLinks";
         public const string RemoveCrossLink = "Error.RemoveCrossLink";
 
+        // Plex → MAL scrobble (preview + apply)
+        public const string GetMalScrobblePreview = "Error.GetMalScrobblePreview";
+        public const string ApplyMalScrobbles = "Error.ApplyMalScrobbles";
+        public const string MalScrobbleBatchInvalid = "Error.MalScrobbleBatchInvalid";
+        public const string MalScrobbleItemInvalid = "Error.MalScrobbleItemInvalid";
+
         // Settings / property-bag write policy
         public const string GetMalOAuthRedirectUri = "Error.GetMalOAuthRedirectUri";
         public const string UpdateSetting = "Error.UpdateSetting";
