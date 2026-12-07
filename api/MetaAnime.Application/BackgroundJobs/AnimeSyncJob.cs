@@ -162,6 +162,15 @@ public sealed class AnimeSyncJob(
     private static bool IsConcurrencyConflict(Exception ex) => ConcurrencyConflicts.IsConcurrencyConflict(ex);
 
     /// <summary>
+    /// True when a failure message reports the same conflict after it was flattened into a
+    /// <c>Result</c> (services catch the exception and return its message).
+    /// </summary>
+    private static bool IsConcurrencyMessage(string? message) =>
+        message is not null
+        && (message.Contains("DbUpdateConcurrencyException", StringComparison.OrdinalIgnoreCase)
+            || message.Contains("expected to affect 1 row(s)", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
     /// Schedules (or reschedules) the anime sync job using the interval configured in the PropertyBag.
     /// </summary>
     public static async Task ScheduleAsync(IRecurringJobManager recurringJobManager, IServiceProvider services)
