@@ -1,180 +1,275 @@
+import { Signal, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideRouter } from '@angular/router';
 import { provideTranslateService } from '@ngx-translate/core';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LuckyPickComponent } from './lucky-pick.component';
-import { UserPreferencesService } from '../services/user-preferences.service';
+import { LuckyPickService, LuckyPickState } from '../services/lucky-pick.service';
+import { AnimeDetailsResponse } from '../models/anime.models';
+
+/**
+ * The roll engine lives in LuckyPickService; the component owns presentation, the
+ * Escape/R keyboard contract and the outputs the launcher listens to. The spec pins
+ * exactly that split, so it must not reintroduce the removed `spin()` or reach into
+ * the now-`protected close()`.
+ */
+interface LuckyPickStub {
+  state: Signal<LuckyPickState>;
+  result: Signal<AnimeDetailsResponse | null>;
+  history: Signal<AnimeDetailsResponse[]>;
+  pending: Signal<AnimeDetailsResponse | null>;
+  spinMs: Signal<number>;
+  planToWatch: Signal<boolean>;
+  onlyFinished: Signal<boolean>;
+  onlyWithFiles: Signal<boolean>;
+  prefersReducedMotion: boolean;
+  roll: ReturnType<typeof vi.fn>;
+  dismiss: ReturnType<typeof vi.fn>;
+  toggleFilter: ReturnType<typeof vi.fn>;
+  showHistorical: ReturnType<typeof vi.fn>;
+  /* Test handles on the private signals. */
+  _state: ReturnType<typeof signal<LuckyPickState>>;
+  _result: ReturnType<typeof signal<AnimeDetailsResponse | null>>;
+  _history: ReturnType<typeof signal<AnimeDetailsResponse[]>>;
+  _pending: ReturnType<typeof signal<AnimeDetailsResponse | null>>;
+}
+
+/** Members the template/launcher never see but the behaviour tests must drive. */
+interface LuckyPickProtected {
+  isSpinning(): boolean;
+  isResult(): boolean;
+  isNoMatch(): boolean;
+  isError(): boolean;
+  quip(): string;
+  searchingPhrase(): string;
+  title: string;
+  synopsis: string;
+  isSynopsisTruncated: boolean;
+  tagChips: { label: string; kind: string }[];
+  hiddenTagCount: number;
+  openDetail(): void;
+  toggleFilter(key: 'planToWatch' | 'finished' | 'hasFiles'): void;
+  tryAgain(): void;
+  mediaTypeLabel(type: string): string;
+}
+
+function createStub(): LuckyPickStub {
+  const _state = signal<LuckyPickState>('idle');
+  const _result = signal<AnimeDetailsResponse | null>(null);
+  const _history = signal<AnimeDetailsResponse[]>([]);
+  const _pending = signal<AnimeDetailsResponse | null>(null);
+
+  return {
+    state: _state.asReadonly(),
+    result: _result.asReadonly(),
+    history: _history.asReadonly(),
+    pending: _pending.asReadonly(),
+    spinMs: signal(0).asReadonly(),
+    planToWatch: signal(true).asReadonly(),
+    onlyFinished: signal(false).asReadonly(),
+    onlyWithFiles: signal(true).asReadonly(),
+    prefersReducedMotion: true,
+    roll: vi.fn(),
+    dismiss: vi.fn(),
+    toggleFilter: vi.fn(),
+    showHistorical: vi.fn(),
+    _state,
+    _result,
+    _history,
+    _pending,
+  };
+}
+
+function anime(overrides: Record<string, unknown> = {}): AnimeDetailsResponse {
+  return {
+    aniDbId: '1234',
+    title: 'Fallback Title',
+    malAnimes: [
+      {
+        alternativeTitles: { en: 'Preferred Title' },
+        synopsis: 'A short synopsis.',
+        url: 'https://myanimelist.net/anime/1',
+        mediaType: 'tv',
+        genres: ['Action', 'Adventure', 'Comedy', 'Drama', 'Fantasy', 'Horror', 'Mystery'],
+      },
+    ],
+    ...overrides,
+  } as unknown as AnimeDetailsResponse;
+}
 
 describe('LuckyPickComponent', () => {
-  beforeEach(async () => {
-    await TestBed.configureTestingModule({
+  let lucky: LuckyPickStub;
+
+  const create = () => {
+    const fixture = TestBed.createComponent(LuckyPickComponent);
+    fixture.detectChanges();
+    return fixture;
+  };
+
+  const view = (fixture: ReturnType<typeof create>) =>
+    fixture.componentInstance as unknown as LuckyPickProtected;
+
+  beforeEach(() => {
+    lucky = createStub();
+    TestBed.configureTestingModule({
       imports: [LuckyPickComponent],
       providers: [
         provideHttpClient(),
         provideHttpClientTesting(),
         provideRouter([]),
         provideTranslateService({ fallbackLang: 'en' }),
+        { provide: LuckyPickService, useValue: lucky },
       ],
-    }).compileComponents();
+    });
   });
 
-  it('should create the component', () => {
-    const fixture = TestBed.createComponent(LuckyPickComponent);
+  afterEach(() => {
+    document.body.innerHTML = '';
+    vi.clearAllMocks();
+  });
+
+  it('creates the component and kicks off an opening roll', () => {
+    const fixture = create();
     expect(fixture.componentInstance).toBeTruthy();
+    expect(lucky.roll).toHaveBeenCalledWith('open');
   });
 
-  it('should emit closed event when close() is called', () => {
-    const fixture = TestBed.createComponent(LuckyPickComponent);
+  // ── Escape / keyboard contract ─────────────────────────────────────────────
+
+  it('emits closed when Escape is pressed', () => {
+    const fixture = create();
+    let closed = 0;
+    fixture.componentInstance.closed.subscribe(() => closed++);
+
+    fixture.componentInstance.onKeydown(new KeyboardEvent('keydown', { key: 'Escape' }));
+
+    expect(closed).toBe(1);
+    expect(lucky.dismiss).toHaveBeenCalled();
+  });
+
+  it('ignores Escape while the detail panel is open', () => {
+    const fixture = create();
+    let closed = 0;
+    fixture.componentInstance.closed.subscribe(() => closed++);
+    fixture.componentRef.setInput('detailPanelOpen', true);
+
+    fixture.componentInstance.onKeydown(new KeyboardEvent('keydown', { key: 'Escape' }));
+
+    expect(closed).toBe(0);
+  });
+
+  it('rerolls on R and ignores R while typing in a field', () => {
+    const fixture = create();
     const component = fixture.componentInstance;
-    let emitted = false;
-    component.closed.subscribe(() => (emitted = true));
-    component.close();
-    expect(emitted).toBe(true);
+
+    component.onKeydown(new KeyboardEvent('keydown', { key: 'r' }));
+    expect(lucky.roll).toHaveBeenLastCalledWith('reroll');
+
+    const input = document.createElement('input');
+    document.body.appendChild(input);
+    input.focus();
+    lucky.roll.mockClear();
+
+    component.onKeydown(new KeyboardEvent('keydown', { key: 'r' }));
+    expect(lucky.roll).not.toHaveBeenCalled();
   });
 
-  it('should not re-spin when already spinning', () => {
-    const fixture = TestBed.createComponent(LuckyPickComponent);
-    const component = fixture.componentInstance;
-    // Access private state via type cast
-    const comp = component as unknown as { state: { (): string; set: (v: string) => void } };
-    comp.state.set('spinning' as never);
-    // spin() should be a no-op when already spinning — no error thrown
-    expect(() => component.spin()).not.toThrow();
+  // ── Outputs / actions ──────────────────────────────────────────────────────
+
+  it('emits animeSelected with the internal id when a result is open', () => {
+    const fixture = create();
+    let selected: string | null = null;
+    fixture.componentInstance.animeSelected.subscribe((id) => (selected = id));
+
+    view(fixture).openDetail();
+    expect(selected).toBeNull(); // nothing loaded yet
+
+    lucky._result.set(anime());
+    view(fixture).openDetail();
+    expect(selected).toBe('1234');
   });
 
-  it('should use UserPreferencesService luckyPick preferences', () => {
-    const prefs = TestBed.inject(UserPreferencesService);
-    expect(prefs.luckyOnlyFinished).toBeDefined();
-    expect(prefs.luckyOnlyPlanToWatch).toBeDefined();
-    expect(prefs.luckyOnlyWithFiles).toBeDefined();
+  it('delegates filter toggles to the shared roll engine', () => {
+    const fixture = create();
+    view(fixture).toggleFilter('hasFiles');
+    expect(lucky.toggleFilter).toHaveBeenCalledWith('hasFiles');
   });
 
-  it('should default luckyOnlyPlanToWatch to true and luckyOnlyWithFiles to true', () => {
-    const prefs = TestBed.inject(UserPreferencesService);
-    // Defaults: onlyPlanToWatch=true, onlyWithFiles=true, onlyFinished=false
-    expect(typeof prefs.luckyOnlyPlanToWatch()).toBe('boolean');
-    expect(typeof prefs.luckyOnlyWithFiles()).toBe('boolean');
-    expect(typeof prefs.luckyOnlyFinished()).toBe('boolean');
+  // ── State projection ───────────────────────────────────────────────────────
+
+  it('projects the shared state onto the spin/result flags', () => {
+    const fixture = create();
+    const component = view(fixture);
+
+    lucky._state.set('spinning');
+    expect(component.isSpinning()).toBe(true);
+    expect(component.isResult()).toBe(false);
+
+    lucky._state.set('result');
+    expect(component.isSpinning()).toBe(false);
+    expect(component.isResult()).toBe(true);
+
+    lucky._state.set('no-match');
+    expect(component.isNoMatch()).toBe(true);
+
+    lucky._state.set('error');
+    expect(component.isError()).toBe(true);
   });
 
-  it('should expose plexPhrase, malPhrase, rerollPhrase, and searchingPhrase signals with string values', () => {
-    const fixture = TestBed.createComponent(LuckyPickComponent);
-    const comp = fixture.componentInstance as unknown as {
-      plexPhrase: () => string;
-      malPhrase: () => string;
-      rerollPhrase: () => string;
-      searchingPhrase: () => string;
-    };
-    expect(typeof comp.plexPhrase()).toBe('string');
-    expect(comp.plexPhrase().length).toBeGreaterThan(0);
-    expect(typeof comp.malPhrase()).toBe('string');
-    expect(comp.malPhrase().length).toBeGreaterThan(0);
-    expect(typeof comp.rerollPhrase()).toBe('string');
-    expect(comp.rerollPhrase().length).toBeGreaterThan(0);
-    expect(typeof comp.searchingPhrase()).toBe('string');
-    expect(comp.searchingPhrase().length).toBeGreaterThan(0);
+  // ── Display getters ────────────────────────────────────────────────────────
+
+  it('prefers the english alternative title and falls back to the main title', () => {
+    const fixture = create();
+    expect(view(fixture).title).toBe('');
+
+    lucky._result.set(anime());
+    expect(view(fixture).title).toBe('Preferred Title');
+
+    lucky._result.set(anime({ malAnimes: [{ alternativeTitles: { en: '   ' } }] }));
+    expect(view(fixture).title).toBe('Fallback Title');
   });
 
-  it('should reroll phrases on each spin() call', () => {
-    const fixture = TestBed.createComponent(LuckyPickComponent);
-    const component = fixture.componentInstance;
-    const comp = component as unknown as {
-      plexPhrase: () => string;
-      malPhrase: () => string;
-      rerollPhrase: () => string;
-      state: { set: (v: string) => void };
-    };
-
-    // Force to non-spinning state so spin() can run
-    comp.state.set('result' as never);
-    component.spin();
-    // After a spin the phrase must still be a valid, non-empty string
-    expect(typeof comp.plexPhrase()).toBe('string');
-    expect(comp.plexPhrase().length).toBeGreaterThan(0);
-    // A second spin should also produce a valid phrase
-    comp.state.set('result' as never);
-    component.spin();
-    expect(typeof comp.plexPhrase()).toBe('string');
-    expect(comp.plexPhrase().length).toBeGreaterThan(0);
+  it('falls back to the description when the MAL synopsis is missing', () => {
+    const fixture = create();
+    lucky._result.set(anime({ malAnimes: [{ title: 'x' }], description: 'Series description' } as never));
+    expect(view(fixture).synopsis).toBe('Series description');
   });
 
-  it('should apply lucky-container--beating class only while spinning', () => {
-    const fixture = TestBed.createComponent(LuckyPickComponent);
-    const comp = fixture.componentInstance as unknown as {
-      isSpinning: () => boolean;
-      state: { set: (v: string) => void };
-    };
+  it('caps tag chips at five and reports the overflow count', () => {
+    const fixture = create();
+    lucky._result.set(anime());
+    const component = view(fixture);
 
-    comp.state.set('spinning' as never);
-    expect(comp.isSpinning()).toBe(true);
-
-    comp.state.set('result' as never);
-    expect(comp.isSpinning()).toBe(false);
+    expect(component.tagChips).toHaveLength(5);
+    expect(component.tagChips.every((chip) => chip.kind === 'genre')).toBe(true);
+    expect(component.hiddenTagCount).toBe(2);
   });
 
-  // ── Synopsis truncation tests ─────────────────────────────────────────────
-
-  it('should report isSynopsisTruncated=false when synopsis is short', () => {
-    const fixture = TestBed.createComponent(LuckyPickComponent);
-    const comp = fixture.componentInstance as unknown as {
-      isSynopsisTruncated: boolean;
-      result: { set: (v: unknown) => void };
-    };
-    comp.result.set({
-      title: 'Test',
-      malAnimes: [{ synopsis: 'Short text.' }],
-    } as never);
-    expect(comp.isSynopsisTruncated).toBe(false);
+  it('formats media types from i18n with an uppercase fallback', () => {
+    const fixture = create();
+    expect(view(fixture).mediaTypeLabel('tv')).toBe('TV');
+    expect(view(fixture).mediaTypeLabel('movie')).toBe('MOVIE');
   });
 
-  it('should report isSynopsisTruncated=false when synopsis is exactly 300 characters (boundary)', () => {
-    const fixture = TestBed.createComponent(LuckyPickComponent);
-    const comp = fixture.componentInstance as unknown as {
-      isSynopsisTruncated: boolean;
-      result: { set: (v: unknown) => void };
-    };
-    const boundaryText = 'A'.repeat(300);
-    comp.result.set({
-      title: 'Test',
-      malAnimes: [{ synopsis: boundaryText }],
-    } as never);
-    expect(comp.isSynopsisTruncated).toBe(false);
+  // ── Synopsis truncation ────────────────────────────────────────────────────
+
+  it('reports isSynopsisTruncated=false when the synopsis is short', () => {
+    const fixture = create();
+    lucky._result.set(anime({ malAnimes: [{ synopsis: 'Short text.' }] } as never));
+    expect(view(fixture).isSynopsisTruncated).toBe(false);
   });
 
-  it('should report isSynopsisTruncated=true when synopsis exceeds threshold', () => {
-    const fixture = TestBed.createComponent(LuckyPickComponent);
-    const comp = fixture.componentInstance as unknown as {
-      isSynopsisTruncated: boolean;
-      result: { set: (v: unknown) => void };
-    };
-    const longText = 'A'.repeat(301);
-    comp.result.set({
-      title: 'Test',
-      malAnimes: [{ synopsis: longText }],
-    } as never);
-    expect(comp.isSynopsisTruncated).toBe(true);
+  it('keeps the 300-character boundary untruncated', () => {
+    const fixture = create();
+    lucky._result.set(anime({ malAnimes: [{ synopsis: 'A'.repeat(300) }] } as never));
+    expect(view(fixture).isSynopsisTruncated).toBe(false);
   });
 
-  it('should call popupService.openSynopsis with title and synopsis when openSynopsisModal is called', () => {
-    const fixture = TestBed.createComponent(LuckyPickComponent);
-    const comp = fixture.componentInstance as unknown as {
-      openSynopsisModal: () => void;
-      result: { set: (v: unknown) => void };
-      popupService: { openSynopsis: (t: string, b: string) => void };
-    };
-    comp.result.set({
-      title: 'My Anime',
-      malAnimes: [{ synopsis: 'Some synopsis text.', alternativeTitles: { en: 'My Anime EN' } }],
-    } as never);
-    let capturedTitle = '';
-    let capturedBody = '';
-    comp.popupService.openSynopsis = (t: string, b: string) => {
-      capturedTitle = t;
-      capturedBody = b;
-    };
-    comp.openSynopsisModal();
-    expect(capturedTitle).toBe('My Anime EN');
-    expect(capturedBody).toBe('Some synopsis text.');
+  it('reports isSynopsisTruncated=true past the threshold', () => {
+    const fixture = create();
+    lucky._result.set(anime({ malAnimes: [{ synopsis: 'A'.repeat(301) }] } as never));
+    expect(view(fixture).isSynopsisTruncated).toBe(true);
   });
 });

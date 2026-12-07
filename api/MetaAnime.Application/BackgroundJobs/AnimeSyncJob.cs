@@ -4,6 +4,7 @@ using MetaAnime.Core;
 using MetaAnime.Domain.Enums;
 using MetaAnime.Core.Interfaces.Repositories;
 using MetaAnime.Application.Services;
+using MetaAnime.Application.Utilities;
 using MetaAnime.Core.Interfaces.Services;
 using MetaAnime.Domain.Entities;
 using Microsoft.Extensions.DependencyInjection;
@@ -120,10 +121,11 @@ public sealed class AnimeSyncJob(
 
                 succeeded = true;
             }
-            else if (IsConcurrencyMessage(matchResult.Error.Message))
+            else if (matchResult.Error.Code == Constants.Errors.ConcurrencyConflict)
             {
                 // A row was rewritten under us and the merge could not recover it; the next cycle
-                // reconciles. Warning, not Error: nothing is broken in the app.
+                // reconciles. Warning, not Error: nothing is broken in the app. The service layer
+                // tags the failure with a dedicated error code, so no message sniffing is needed.
                 logger.LogWarning(
                     "Sync completed with a concurrency conflict; unmatched rows will be retried on the next run: {ErrorMessage}",
                     matchResult.Error.Message);
@@ -154,17 +156,10 @@ public sealed class AnimeSyncJob(
     }
 
     /// <summary>
-    /// EF's <c>DbUpdateConcurrencyException</c> by name — the Application layer has no EF
-    /// reference by design, and a type-name check keeps the railway intact without adding one.
+    /// Thrown conflicts reach the job directly only when a provider escapes the service-layer
+    /// wrapping; the classifier keeps the type-name check in one place.
     /// </summary>
-    private static bool IsConcurrencyConflict(Exception ex)
-    {
-        for (var current = ex; current is not null; current = current.InnerException)
-        {
-            if (current.GetType().Name == "DbUpdateConcurrencyException") return true;
-        }
-        return false;
-    }
+    private static bool IsConcurrencyConflict(Exception ex) => ConcurrencyConflicts.IsConcurrencyConflict(ex);
 
     /// <summary>
     /// True when a failure message reports the same conflict after it was flattened into a

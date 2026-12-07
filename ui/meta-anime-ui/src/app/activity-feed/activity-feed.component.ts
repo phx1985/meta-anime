@@ -9,6 +9,7 @@ import { SyncSignalRService } from '../services/sync-signalr.service';
 import { AnimeDetailPanelComponent } from '../anime-detail-panel/anime-detail-panel.component';
 import { ProviderIconComponent, ProviderIconType } from '../shared/components/provider-icon/provider-icon.component';
 import { ServerLogsComponent } from './server-logs/server-logs.component';
+import { MalScrobbleComponent } from '../mal-scrobble/mal-scrobble.component';
 import {
   ActivityConfigResponse,
   ActivityFeedItem,
@@ -21,7 +22,7 @@ import {
 type FeedFilter = 'all' | 'adds' | 'episodes' | 'watched' | 'completions' | 'syncs';
 type StatsPeriod = 'today' | 'thisWeek' | 'thisMonth' | 'thisYear';
 /** Left column content: the media timeline or the API's own log stream. */
-type HubView = 'timeline' | 'logs';
+type HubView = 'timeline' | 'scrobble' | 'logs';
 
 /** One row of an expanded sync payload. */
 interface SyncDiffRow {
@@ -40,7 +41,7 @@ interface SyncDiffRow {
 @Component({
   selector: 'app-activity-feed',
   standalone: true,
-  imports: [FormsModule, TranslatePipe, AnimeDetailPanelComponent, ProviderIconComponent, ServerLogsComponent],
+  imports: [FormsModule, TranslatePipe, AnimeDetailPanelComponent, ProviderIconComponent, ServerLogsComponent, MalScrobbleComponent],
   templateUrl: './activity-feed.component.html',
   styleUrl: './activity-feed.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -215,7 +216,7 @@ export class ActivityFeedComponent {
   constructor() {
     this.route.queryParamMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((params) => {
       const v = params.get('view');
-      this.view.set(v === 'logs' ? 'logs' : 'timeline');
+      this.view.set(v === 'logs' ? 'logs' : v === 'scrobble' ? 'scrobble' : 'timeline');
       const f = (params.get('filter') ?? 'all') as FeedFilter;
       this.filter.set(this.filters.some((x) => x.key === f) ? f : 'all');
       this.search.set(params.get('search') ?? '');
@@ -271,7 +272,7 @@ export class ActivityFeedComponent {
     if (this.view() === view) return;
     this.router.navigate([], {
       relativeTo: this.route,
-      queryParams: { view: view === 'logs' ? 'logs' : null, filter: view === 'logs' ? null : this.filter() },
+      queryParams: { view: view === 'timeline' ? null : view, filter: view === 'timeline' ? this.filter() : null },
       queryParamsHandling: 'merge',
       replaceUrl: true,
     });

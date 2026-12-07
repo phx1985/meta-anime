@@ -2471,7 +2471,8 @@
     },
     "view": {
       "timeline": "Fil d’activité",
-      "logs": "Logs du serveur"
+      "logs": "Logs du serveur",
+      "scrobble": "Plex → MAL"
     },
     "backfill": {
       "firstRun": {
@@ -2508,6 +2509,35 @@
         "info": "Info",
         "warn": "Avert.",
         "error": "Erreur"
+      }
+    },
+    "scrobble": {
+      "title": "Progression Plex → MyAnimeList",
+      "subtitle": "{{count}} titre(s) en retard sur MyAnimeList",
+      "refresh": "Actualiser",
+      "selectAll": "Tout sélectionner",
+      "clearSelection": "Tout désélectionner",
+      "apply": "Appliquer ({{count}})",
+      "pacingHint": "Les écritures sont espacées d'environ trois par seconde pour rester dans les limites de MAL.",
+      "applyFailed": "Le lot n'a pas pu être envoyé. Rien n'a été écrit — réessayez.",
+      "selectRow": "Sélectionner {{title}}",
+      "episodes": "ép.",
+      "plexWatched": "{{count}} vus sur Plex",
+      "applied": "Appliqué",
+      "failed": "Échec",
+      "receipt": "{{count}} mise(s) à jour écrite(s) sur MyAnimeList",
+      "status": {
+        "watching": "En cours",
+        "completed": "Terminé"
+      },
+      "empty": {
+        "title": "Tout est à jour",
+        "body": "Plex n'a rien que MyAnimeList ignore pour le moment."
+      },
+      "error": {
+        "title": "Aperçu indisponible",
+        "body": "Impossible de charger l'aperçu. Vérifiez les connexions MAL et Plex, puis réessayez.",
+        "retry": "Réessayer"
       }
     }
   }

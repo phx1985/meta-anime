@@ -54,4 +54,14 @@ public interface IAnimeMediatorService
     /// simply absent from the result dictionary.
     /// </summary>
     Task<Result<IReadOnlyDictionary<string, AnimeCoverInfo>>> ResolveMalCoversAsync(IEnumerable<string> malIds);
+    /// <summary>
+    /// Pending Plex→MAL progress updates: distinct episodes Plex recorded that the cached MAL
+    /// list does not reflect yet. Read-only; the user applies a selection afterwards.
+    /// </summary>
+    Task<Result<MalScrobblePreviewResponse>> GetMalScrobblePreviewAsync();
+    /// <summary>
+    /// Writes the selected (malId, episodesWatched, status) updates to MAL, paced at ≥350 ms per
+    /// id. Partial success is reported per id; the batch never rolls back landed writes.
+    /// </summary>
+    Task<Result<MalScrobbleApplyResponse>> ApplyMalScrobblesAsync(IReadOnlyList<MalScrobbleApplyItem> items, CancellationToken cancellationToken = default);
 }

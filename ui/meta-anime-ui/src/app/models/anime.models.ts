@@ -530,3 +530,40 @@ export interface ActivityFeedResponse {
   page: number;
   pageSize: number;
 }
+
+/** One pending Plex → MAL progress update (GET /api/v1/mal/scrobble-preview). */
+export interface MalScrobbleCandidate {
+  malId: number;
+  /** Local anime id — present only when the MAL entry is already in the library. */
+  animeId?: string | null;
+  title: string;
+  coverImageUrl?: string | null;
+  /** Episode count currently stored on MyAnimeList. */
+  malWatched: number;
+  /** Distinct episodes Plex recorded a watch event for. */
+  plexWatched: number;
+  /** Value a write would send — Plex progress capped at the show's episode total. */
+  suggestedEpisodes: number;
+  suggestedStatus: 'watching' | 'completed' | string;
+}
+
+export interface MalScrobblePreviewResponse {
+  items: MalScrobbleCandidate[];
+}
+
+export interface MalScrobbleApplyItem {
+  malId: number;
+  episodesWatched: number;
+  status: string;
+}
+
+export interface MalScrobbleFailure {
+  malId: number;
+  error: string;
+}
+
+/** Per-id outcome of a scrobble batch (HTTP 200 even on partial failure). */
+export interface MalScrobbleApplyResponse {
+  succeeded: number[];
+  failed: MalScrobbleFailure[];
+}

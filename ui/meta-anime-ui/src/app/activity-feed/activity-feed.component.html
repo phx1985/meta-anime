@@ -31,6 +31,10 @@
           [attr.aria-selected]="view() === 'timeline'"
           (click)="setView('timeline')">{{ 'activity.view.timeline' | translate }}</button>
         <button type="button" role="tab" class="view-switch__btn"
+          [class.view-switch__btn--active]="view() === 'scrobble'"
+          [attr.aria-selected]="view() === 'scrobble'"
+          (click)="setView('scrobble')">{{ 'activity.view.scrobble' | translate }}</button>
+        <button type="button" role="tab" class="view-switch__btn"
           [class.view-switch__btn--active]="view() === 'logs'"
           [attr.aria-selected]="view() === 'logs'"
           (click)="setView('logs')">{{ 'activity.view.logs' | translate }}</button>
@@ -40,17 +44,21 @@
         <span class="live-status__dot" aria-hidden="true"></span>
         {{ (liveConnected() ? 'activity.header.liveUpdates' : 'activity.header.reconnecting') | translate }}
       </span>
-      <button type="button" class="hub-btn hub-btn--accent" (click)="forceRefresh()" [disabled]="isBusy()">
-        <span class="hub-btn__spin" [class.hub-btn__spin--on]="isBusy()" aria-hidden="true">↻</span>
-        {{ 'activity.hub.refresh' | translate }}
-      </button>
+      @if (view() !== 'scrobble') {
+        <button type="button" class="hub-btn hub-btn--accent" (click)="forceRefresh()" [disabled]="isBusy()">
+          <span class="hub-btn__spin" [class.hub-btn__spin--on]="isBusy()" aria-hidden="true">↻</span>
+          {{ 'activity.hub.refresh' | translate }}
+        </button>
+      }
     </div>
   </header>
 
-  <div class="hub-grid" [class.hub-grid--wide]="view() === 'logs'">
+  <div class="hub-grid" [class.hub-grid--wide]="view() !== 'timeline'">
     <!-- ── Left: media timeline (or the API log stream) ─────────────────── -->
     <section class="hub-main">
-      @if (view() === 'logs') {
+      @if (view() === 'scrobble') {
+        <app-mal-scrobble />
+      } @else if (view() === 'logs') {
         <app-server-logs />
       } @else {
       <div class="hub-toolbar">

@@ -21,7 +21,8 @@ import {
   MalSearchResult,
   SeiyuuNexusResponse,
   VoiceActorProfileResponse, ActivityFeedResponse, ActivitySummaryResponse, ActivityConfigResponse,
-  ActivityTrendResponse } from '../models/anime.models';
+  ActivityTrendResponse, MalScrobblePreviewResponse, MalScrobbleApplyItem,
+  MalScrobbleApplyResponse } from '../models/anime.models';
 import { MalListStatusRequest } from '../models/sonarr.models';
 
 @Injectable({ providedIn: 'root' })
@@ -267,6 +268,16 @@ export class AnimeService {
    */
   bulkAddMalList(items: string[], status = 'plan_to_watch'): Observable<{ succeeded: string[]; failed: string[] }> {
     return this.http.post<{ succeeded: string[]; failed: string[] }>(`${this.malBase}/bulk-add`, { items, status });
+  }
+
+  /** Pending Plex → MAL progress updates; nothing is written until applyMalScrobbles. */
+  getMalScrobblePreview(): Observable<MalScrobblePreviewResponse> {
+    return this.http.get<MalScrobblePreviewResponse>(`${this.malBase}/scrobble-preview`);
+  }
+
+  /** Applies the selected updates; the server paces the writes and reports per-id outcomes. */
+  applyMalScrobbles(items: MalScrobbleApplyItem[]): Observable<MalScrobbleApplyResponse> {
+    return this.http.post<MalScrobbleApplyResponse>(`${this.malBase}/scrobble-apply`, { items });
   }
 
   getCrossLinks(): Observable<CrossLinkEntry[]> {
