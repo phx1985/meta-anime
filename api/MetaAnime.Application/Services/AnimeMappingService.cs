@@ -1,5 +1,6 @@
 ﻿using MetaAnime.Core.Interfaces.Repositories;
 using MetaAnime.Core.Interfaces.Services;
+using MetaAnime.Application.Utilities;
 using MetaAnime.Core.Interfaces.Shared.Results;
 using MetaAnime.Domain.Entities;
 using MetaAnime.Domain.Enums;
@@ -17,7 +18,7 @@ public sealed class AnimeMappingService(IAnimeMappingRepository mappingRepositor
         }
         catch (Exception ex)
         {
-            return Result.Failure(new(Constants.Errors.BulkDeleteAll, ex.Message));
+            return Result.Failure(new(ConcurrencyConflicts.CodeFor(ex, Constants.Errors.BulkDeleteAll), ex.Message));
         }
     }
 
@@ -30,7 +31,7 @@ public sealed class AnimeMappingService(IAnimeMappingRepository mappingRepositor
         }
         catch (Exception ex)
         {
-            return Result.Failure(new(Constants.Errors.BulkInsertAsync, ex.Message));
+            return Result.Failure(new(ConcurrencyConflicts.CodeFor(ex, Constants.Errors.BulkInsertAsync), ex.Message));
         }
     }
 
@@ -43,7 +44,7 @@ public sealed class AnimeMappingService(IAnimeMappingRepository mappingRepositor
         }
         catch (Exception ex)
         {
-            return Result.Failure(new(Constants.Errors.MergeAsync, ex.Message));
+            return Result.Failure(new(ConcurrencyConflicts.CodeFor(ex, Constants.Errors.MergeAsync), ex.Message));
         }
     }
 

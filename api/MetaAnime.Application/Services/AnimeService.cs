@@ -1,4 +1,5 @@
-﻿using MetaAnime.Core;
+﻿using MetaAnime.Application.Utilities;
+using MetaAnime.Core;
 using MetaAnime.Core.Interfaces.Caching;
 using MetaAnime.Core.Interfaces.Mappers;
 using MetaAnime.Core.Interfaces.Repositories;
@@ -182,7 +183,7 @@ public sealed class AnimeService(
         }
         catch (Exception ex)
         {
-            return Result.Failure<IEnumerable<Anime>>(new(Constants.Errors.RefreshData, ex.Message));
+            return Result.Failure<IEnumerable<Anime>>(new(ConcurrencyConflicts.CodeFor(ex, Constants.Errors.RefreshData), ex.Message));
         }
     }
 
@@ -219,7 +220,7 @@ public sealed class AnimeService(
         {
             logger.LogError(ex, "{Step} sync threw", stepKey);
             await NotifyAsync(notifier, stepKey, SyncStepState.Error, null, sw, ex.Message);
-            return Result.Failure<IList<T>>(new(Constants.Errors.RefreshData, ex.Message));
+            return Result.Failure<IList<T>>(new(ConcurrencyConflicts.CodeFor(ex, Constants.Errors.RefreshData), ex.Message));
         }
     }
 

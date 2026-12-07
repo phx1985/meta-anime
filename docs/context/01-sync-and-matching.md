@@ -50,8 +50,10 @@ Hangfire cron / POST /animes/sync
   `ExecuteDeleteAsync` tombstones the stale ones; a concurrent run can remove a row that is still
   tracked. `ConcurrencyRecovery.ReloadAndDetachAsync` reloads each conflicted entry and reports the
   vanished ids so the caller can re-insert; a second conflict is logged and skipped, never thrown.
-- **A concurrency message flattened into a `Result`** (services catch and return `ex.Message`) is
-  detected by string in `AnimeSyncJob.IsConcurrencyMessage` → Warning, not Error.
+- **A concurrency conflict flattened into a `Result`** carries the dedicated code
+  `Constants.Errors.ConcurrencyConflict` (`api/MetaAnime.Application/Utilities/ConcurrencyConflicts.cs`
+  classifies by exception type name — `AnimeService.RefreshData`, `AnimeMappingService` writes).
+  `AnimeSyncJob` branches on `Error.Code` → Warning, not Error; message text is never sniffed.
 - Matching thresholds: `TitleOnlyThreshold = 0.8`, `StrongTitleThreshold = 0.9`, `YearTolerance = 1`.
   Only StrongTitle+Year pairs are auto-persisted; the rest surface as unmatched candidates.
 - MAL-hostile titles are normalised before searching — do not "improve" the query string per call site.

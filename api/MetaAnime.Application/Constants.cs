@@ -46,6 +46,12 @@ public static class Constants
         public const string GetSyncStatus = "Error.GetSyncStatus";
         public const string NotFound = "Error.NotFound";
         public const string RefreshData = "Error.RefreshData";
+        /// <summary>
+        /// A write lost a race with another writer (<c>DbUpdateConcurrencyException</c>) and was
+        /// flattened into a <see cref="MetaAnime.Core.Interfaces.Shared.Results.Result"/>. Callers
+        /// match this code — never the message — to treat the run as recoverable.
+        /// </summary>
+        public const string ConcurrencyConflict = "Error.ConcurrencyConflict";
         public const string RemoveAsync = "Error.RemoveAsync";
         public const string SearchMalAnimeAsync = "Error.SearchMalAnimeAsync";
         public const string SearchMalAnimeWithDetailsAsync = "Error.SearchMalAnimeWithDetailsAsync";

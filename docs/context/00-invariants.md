@@ -51,14 +51,15 @@ Every feature file assumes this. Do not repeat it there.
 
 ```bash
 export PATH=/home/linuxbrew/.linuxbrew/bin:$PATH          # Homebrew node
-dotnet test api/MetaAnime.sln                              # 268 passing at last run
+dotnet test api/MetaAnime.sln                              # 274 passing at last run
 npm --prefix ui/meta-anime-ui run build                    # "Application bundle generation complete"
 cd ui/meta-anime-ui && npx vitest run src/app/mal-search/   # pure TS specs
 ```
 
-- `ng test` is wired to the vitest builder but **the repo does not compile for it**:
-  `ui/meta-anime-ui/src/app/lucky-pick/lucky-pick.component.spec.ts` still calls the removed
-  `spin()` and a now-`protected close()`. Do not treat `ng test` as a signal until that spec is fixed.
+- `ng test` (`npm test`) is wired to the vitest builder and is green: 9 spec files / 93 tests.
+  `ng test --watch=false` is the whole suite; `npx vitest run` alone has no config in this repo
+  (no `vitest.config.*`), so it only resolves specs that import their globals from `vitest` and
+  cannot compile Angular component specs — use the builder for the full run.
 - Backend tests: `api/MetaAnime.UnitTests` covers services/controllers with Moq; `MetaAnime.IntegrationTests`
   exists but is not part of the default run in this environment.
 

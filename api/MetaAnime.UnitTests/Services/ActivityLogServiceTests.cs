@@ -352,14 +352,20 @@ public class ActivityLogServiceTests
     [Fact]
     public async Task GetTrendAsync_BucketsEverySeriesIntoTheSelectedPeriod()
     {
+        // Anchor to Monday noon of the *current* ISO week: "now minus a few hours" crosses into
+        // the previous week whenever the suite runs in the first hours of a Monday (UTC).
+        var nowUtc = DateTime.UtcNow;
+        var monday = nowUtc.Date.AddDays(-(((int)nowUtc.DayOfWeek + 6) % 7));
+        var anchor = new DateTimeOffset(monday.AddHours(12), TimeSpan.Zero);
+
         var repo = new Mock<IActivityLogRepository>();
         repo.Setup(r => r.GetSinceAsync(It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new List<ActivityLog>
             {
-                new() { Type = ActivityType.EpisodeDownloaded, Title = "a", Timestamp = DateTimeOffset.UtcNow.AddHours(-1) },
-                new() { Type = ActivityType.AnimeAdded, Title = "b", Timestamp = DateTimeOffset.UtcNow.AddHours(-2) },
-                new() { Type = ActivityType.EpisodeWatched, Title = "c", Timestamp = DateTimeOffset.UtcNow.AddHours(-3) },
-                new() { Type = ActivityType.SyncCompleted, Title = "d", Timestamp = DateTimeOffset.UtcNow.AddHours(-4) },
+                new() { Type = ActivityType.EpisodeDownloaded, Title = "a", Timestamp = anchor },
+                new() { Type = ActivityType.AnimeAdded, Title = "b", Timestamp = anchor.AddHours(-1) },
+                new() { Type = ActivityType.EpisodeWatched, Title = "c", Timestamp = anchor.AddHours(-2) },
+                new() { Type = ActivityType.SyncCompleted, Title = "d", Timestamp = anchor.AddHours(-3) },
             });
 
         var trend = await Create(repo).GetTrendAsync(ActivityStatsPeriod.ThisWeek, 0);
