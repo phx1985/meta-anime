@@ -122,6 +122,19 @@ public sealed class CacheEntryRepository(MetaAnimeDbContext dbContext, ILogger<C
 
         if (toInsert.Count > 0)
             await BulkInsertAsync(toInsert);
+
+        DetachTrackedEntries();
+    }
+
+    /// <summary>
+    /// Drops the diffed rows from the shared scoped change tracker once the merge is done, so a
+    /// later SaveChanges in this context cannot replay a stale update or a DELETE that already
+    /// matched zero rows (see <see cref="ConcurrencyRecovery"/>).
+    /// </summary>
+    private void DetachTrackedEntries()
+    {
+        foreach (var entry in dbContext.ChangeTracker.Entries<CacheEntry>().ToList())
+            entry.State = EntityState.Detached;
     }
 
     /// <inheritdoc />
@@ -151,6 +164,8 @@ public sealed class CacheEntryRepository(MetaAnimeDbContext dbContext, ILogger<C
         {
             await RecoverMergeConflictAsync(conflict, animeSource);
         }
+
+        DetachTrackedEntries();
     }
 
     #region Private Methods

@@ -45,26 +45,26 @@ public sealed class PropertyBagRepository(MetaAnimeDbContext dbContext) : IPrope
         await _lock.WaitAsync();
         try
         {
-            var existing = await dbContext.PropertyBag.FirstOrDefaultAsync(p => p.Key == key);
             var now = DateTime.UtcNow;
 
-            if (existing is null)
-            {
-                await dbContext.PropertyBag.AddAsync(new PropertyBag
-                {
-                    Key = key,
-                    Value = value,
-                    CreationDate = now,
-                    UpdateDate = now
-                });
-            }
-            else
-            {
-                existing.Value = value;
-                existing.UpdateDate = now;
-            }
+            // One atomic statement instead of load-then-save. Two writers racing the same key
+            // (a sync stamping LastSyncDate while a settings save or the activity job touches
+            // the bag) used to produce DbUpdateConcurrencyException: "expected to affect 1
+            // row(s), but actually affected 0 row(s)" when the row vanished between the SELECT
+            // and the UPDATE, or a duplicate-key insert when it appeared. ON CONFLICT makes the
+            // loser converge on the winner's row instead of throwing.
+            await dbContext.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO "PropertyBag" ("Key", "Value", "CreationDate", "UpdateDate")
+                VALUES ({key}, {value}, {now}, {now})
+                ON CONFLICT ("Key") DO UPDATE
+                SET "Value" = EXCLUDED."Value", "UpdateDate" = EXCLUDED."UpdateDate"
+                """);
 
-            await dbContext.SaveChangesAsync();
+            // The statement bypasses the change tracker: any PropertyBag entity still tracked
+            // here holds pre-upsert values, and leaving it Modified would let a later
+            // SaveChanges in this scoped context replay the very conflict we just avoided.
+            foreach (var entry in dbContext.ChangeTracker.Entries<PropertyBag>().ToList())
+                entry.State = EntityState.Detached;
         }
         finally
         {

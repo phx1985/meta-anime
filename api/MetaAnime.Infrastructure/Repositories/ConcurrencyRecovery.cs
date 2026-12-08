@@ -44,9 +44,17 @@ internal static class ConcurrencyRecovery
                 entry.State = EntityState.Detached;
             }
 
-            // EF detaches the entity when the row it points at is gone.
-            if (entry.State is EntityState.Detached && id != Guid.Empty) missing.Add(id);
-            else if (entry.State is EntityState.Deleted && id != Guid.Empty) missing.Add(id);
+            // Detached or still Deleted after the reload ⇒ the row is gone. It must be detached
+            // in both cases: a pending DELETE that matched 0 rows can never succeed on a retry,
+            // so leaving it tracked makes the retry SaveChanges fail with the same conflict
+            // ("conflicted a second time") and the run ends in a conflict that never converges.
+            // Child rows (ids we do not re-insert) are detached the same way — nothing is left
+            // of them to repair, and re-inserting belongs to the parent.
+            if (entry.State is EntityState.Detached or EntityState.Deleted)
+            {
+                entry.State = EntityState.Detached;
+                if (id != Guid.Empty) missing.Add(id);
+            }
         }
 
         return missing;

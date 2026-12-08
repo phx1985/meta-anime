@@ -9,7 +9,7 @@ only holds bootstrap defaults plus the logging policy.
 |---|---|
 | `api/MetaAnime.Presentation/Controllers/SettingsController.cs:1` | Settings read/write endpoints |
 | `api/MetaAnime.Presentation/Controllers/PropertyBagController.cs:1` | Raw key/value surface |
-| `api/MetaAnime.Infrastructure/Repositories/PropertyBagRepository.cs:67` | Upsert + `SaveChangesAsync` |
+| `api/MetaAnime.Infrastructure/Repositories/PropertyBagRepository.cs:43` | Atomic upsert (`INSERT … ON CONFLICT`) |
 | `api/MetaAnime.Core/SettingsKeys.cs:1` | Canonical key names (`AppSyncInterval`, `LastSyncDate`, …) |
 | `api/MetaAnime.Application/PropertyBagKeyPolicy.cs:1` | Which keys are writable/seeded |
 | `api/MetaAnime.Application/Services/SettingsSeedService.cs:1` | First-boot seeding |
@@ -48,5 +48,9 @@ setup wizard / settings page ──PUT /settings or /property-bag──→ Prope
 - Changing the sync interval must reschedule the Hangfire recurring job, not just store the value.
 - `LastSyncDate` / `LastActivitySyncDate` are written by the jobs; the UI reads them to decide whether to
   offer a backfill.
+- `UpsertAsync` is a single `INSERT … ON CONFLICT ("Key") DO UPDATE` and detaches any tracked
+  `PropertyBag` entity: the jobs and the settings API race these keys, and a load-then-save used to
+  throw `DbUpdateConcurrencyException` inside `AnimeMatchingService.MatchAsync`, aborting the whole
+  sync on its very last statement.
 - Never persist a secret in a client-readable endpoint without redaction.
 - Settings are cold-path: a crash here must not block app start (`EnsureCreatedAsync` happens first).
