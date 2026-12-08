@@ -50,6 +50,10 @@ Hangfire cron / POST /animes/sync
   `ExecuteDeleteAsync` tombstones the stale ones; a concurrent run can remove a row that is still
   tracked. `ConcurrencyRecovery.ReloadAndDetachAsync` reloads each conflicted entry and reports the
   vanished ids so the caller can re-insert; a second conflict is logged and skipped, never thrown.
+  Entries left `Detached`/`Deleted` are detached too (a DELETE that matched zero rows can never
+  succeed on retry), and both `MergeBySourceAsync` implementations detach their diffed graph when
+  done — the scoped `DbContext` is shared by every provider in one run, so a stale tracked row used
+  to fail the *next* provider's `SaveChanges` as well.
 - **A concurrency conflict flattened into a `Result`** carries the dedicated code
   `Constants.Errors.ConcurrencyConflict` (`api/MetaAnime.Application/Utilities/ConcurrencyConflicts.cs`
   classifies by exception type name — `AnimeService.RefreshData`, `AnimeMappingService` writes).

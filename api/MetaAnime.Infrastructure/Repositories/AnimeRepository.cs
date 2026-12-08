@@ -143,6 +143,23 @@ public sealed class AnimeRepository(MetaAnimeDbContext dbContext, ILogger<AnimeR
 
         if (toInsert.Count > 0)
             await BulkInsertAsync(toInsert);
+
+        DetachTrackedGraph();
+    }
+
+    /// <summary>
+    /// This repository shares one scoped <c>DbContext</c> with every other repository in the
+    /// sync run. Leaving the diffed graph tracked lets a later <c>SaveChanges</c> — the next
+    /// provider's merge, the cache merge, the sync-date stamp — retry a row this method already
+    /// finished with, which is how one vanished row turned into a cascade of conflicts across
+    /// Plex/Sonarr/Anime in the same run. Nothing outside this method reads these instances.
+    /// </summary>
+    private void DetachTrackedGraph()
+    {
+        foreach (var entry in dbContext.ChangeTracker.Entries<Anime>().ToList())
+            entry.State = EntityState.Detached;
+        foreach (var entry in dbContext.ChangeTracker.Entries<ExternalAnimeIdentifier>().ToList())
+            entry.State = EntityState.Detached;
     }
 
     private static bool HasSameShape(Anime existing, Anime incoming)
